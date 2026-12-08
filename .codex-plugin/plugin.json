@@ -1,0 +1,28 @@
+{
+  "name": "cliptalk-motion-graphics",
+  "description": "Make motion graphics videos with code in the look of 64 viral Claude-made videos. One HTML file plays and scrubs in chat, checks itself frame by frame, and renders to MP4.",
+  "version": "1.0.0",
+  "author": { "name": "Cliptalk", "email": "support@cliptalk.pro", "url": "https://www.cliptalk.pro" },
+  "homepage": "https://www.cliptalk.pro/claude-motion-graphics",
+  "repository": "https://github.com/cliptalk/claude-motion-graphics",
+  "license": "MIT",
+  "keywords": ["motion-graphics", "video", "animation", "gsap", "kinetic-typography", "launch-video", "explainer"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Motion Graphics by Cliptalk",
+    "shortDescription": "Viral-style motion graphics, written in code",
+    "longDescription": "Make launch reels, promos, kinetic typography and explainers in the look of 64 viral motion graphics. One HTML file with a paused GSAP timeline previews in a player, checks itself frame by frame (readability, safe area, overlaps, pacing) and renders to MP4 with Playwright and ffmpeg.",
+    "developerName": "Cliptalk",
+    "category": "Creativity",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://www.cliptalk.pro/claude-motion-graphics",
+    "defaultPrompt": [
+      "Make a 15-second launch reel for my product in a viral style",
+      "Turn these three stats into an animated data story",
+      "Animate my headline as kinetic typography"
+    ],
+    "brandColor": "#111113",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

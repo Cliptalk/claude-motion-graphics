@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cliptalk-motion-graphics",
+  "description": "Make motion graphics videos with code in the look of 64 viral Claude-made videos. One HTML file plays and scrubs in chat, checks itself frame by frame, and renders to MP4.",
+  "version": "1.0.0",
+  "author": { "name": "Cliptalk", "email": "support@cliptalk.pro", "url": "https://www.cliptalk.pro" },
+  "homepage": "https://www.cliptalk.pro/claude-motion-graphics",
+  "repository": "https://github.com/cliptalk/claude-motion-graphics",
+  "license": "MIT"
+}

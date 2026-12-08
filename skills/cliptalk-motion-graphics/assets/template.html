@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion graphic</title>
+<!-- FONTS: one <link> to Google Fonts for the style's type (keep the fallbacks in CSS). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=block" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js"></script>
+<style>
+  /* ── THE LOOK: tokens from the style recipe. Sizes in px of the 1920×1080 stage. ── */
+  :root {
+    --bg: #0d0d10;
+    --ink: #f4f1ea;
+    --accent: #f04a35;
+    --muted: #8a8a92;
+    --display: "Inter", system-ui, sans-serif;
+    --body: "Inter", system-ui, sans-serif;
+  }
+  #stage { background: var(--bg); color: var(--ink); font-family: var(--body); }
+  #stage .scene { position: absolute; inset: 0; }
+  #stage .title { position: absolute; left: 160px; top: 380px; font: 800 140px/1 var(--display); letter-spacing: -0.03em; }
+  #stage .sub { position: absolute; left: 164px; top: 560px; font: 600 44px/1.2 var(--body); color: var(--muted); }
+</style>
+</head>
+<body>
+<!-- THE STAGE: fixed px size (set in Motion.setup). Everything visible lives inside it. -->
+<div id="stage">
+  <div class="scene" id="s1">
+    <div class="title">Replace me</div>
+    <div class="sub">One idea per beat.</div>
+  </div>
+</div>
+
+<!-- MOTION RUNTIME (do not edit): plays and scrubs in chat, checks itself, renders frame by frame. -->
+<script id="motion-runtime">
+(function () {
+  "use strict";
+  var qs = new URLSearchParams(location.search);
+  var RENDER = qs.has("render") || window.__MOTION_RENDER === true;
+  var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+  var M = {
+    version: "1.0.0",
+    width: 1920, height: 1080, fps: 30, duration: 10,
+    audio: null, safe: 0.05, render: RENDER,
+    tl: null, t: 0, _frames: [], _beats: null, _readyResolve: null,
+  };
+  M.ready = new Promise(function (r) { M._readyResolve = r; });
+
+  /** Stage size, frame rate, length in seconds, optional soundtrack url (preview only; render.mjs muxes it). */
+  M.setup = function (o) { Object.assign(M, o || {}); layoutStage(); return M; };
+  /** The ONE paused GSAP timeline every animation lives on. Labels on it are the beats. */
+  M.timeline = function (opts) {
+    M.tl = gsap.timeline(Object.assign({ paused: true, defaults: { ease: "expo.out", duration: 0.6 } }, opts || {}));
+    return M.tl;
+  };
+  /** fn(t) runs after every seek: counters, canvas drawing, anything computed from time. */
+  M.onFrame = function (fn) { M._frames.push(fn); return M; };
+  /** Explicit beats [{t, label}] instead of the timeline's labels. */
+  M.beats = function (list) {
+    if (list) { M._beats = list.slice().sort(function (a, b) { return a.t - b.t; }); return M; }
+    if (M._beats) return M._beats;
+    if (!M.tl) return [];
+    var l = M.tl.labels;
+    return Object.keys(l).map(function (k) { return { t: l[k], label: k }; }).sort(function (a, b) { return a.t - b.t; });
+  };
+  /** Seeded random: same numbers on every load and every frame. */
+  M.random = function (seed) {
+    var s = (seed >>> 0) || 1;
+    return function () { s |= 0; s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  };
+  /** Wrap an element's text in spans (chars or words) for staggers. Returns the spans. */
+  M.split = function (el, by) {
+    if (typeof el === "string") el = document.querySelector(el);
+    var text = el.textContent; el.textContent = "";
+    var parts = by === "chars" ? Array.from(text) : text.split(/(\s+)/);
+    var out = [];
+    parts.forEach(function (p) {
+      if (/^\s+$/.test(p)) { el.appendChild(document.createTextNode(p)); return; }
+      var s = document.createElement("span"); s.textContent = p; s.style.display = "inline-block";
+      if (p === " ") s.style.whiteSpace = "pre";
+      el.appendChild(s); out.push(s);
+    });
+    return out;
+  };
+  /** Draw the frame at t seconds. Same call in preview, sheet, check and render. */
+  M.seek = function (t) {
+    t = clamp(t, 0, M.duration); M.t = t;
+    if (M.tl) M.tl.totalTime(Math.min(t, M.tl.totalDuration()), true);
+    for (var i = 0; i < M._frames.length; i++) M._frames[i](t);
+    return t;
+  };
+  /** seek() that also waits for <video data-start> elements to land on their frame. */
+  M.seekAsync = function (t) {
+    M.seek(t);
+    var vids = Array.prototype.slice.call(document.querySelectorAll("#stage video"));
+    return Promise.all(vids.map(function (v) {
+      var start = parseFloat(v.dataset.start || "0");
+      var target = clamp(t - start, 0, Math.max(0, (v.duration || 0) - 0.04));
+      if (Math.abs(v.currentTime - target) < 0.001) return null;
+      return new Promise(function (res) { v.addEventListener("seeked", res, { once: true }); v.currentTime = target; setTimeout(res, 2000); });
+    }));
+  };
+
+  // ── stage layout ──────────────────────────────────────────────────────────
+  var stage, ui = {}, playing = false, lastNow = 0, loop = true, audioEl = null;
+  function layoutStage() {
+    stage = stage || document.getElementById("stage");
+    if (!stage) return;
+    stage.style.position = "absolute";
+    stage.style.width = M.width + "px"; stage.style.height = M.height + "px";
+    stage.style.overflow = "hidden"; stage.style.transformOrigin = "0 0";
+    if (RENDER) { stage.style.left = "0px"; stage.style.top = "0px"; stage.style.transform = "none"; return; }
+    var barH = 64, vw = window.innerWidth, vh = window.innerHeight - barH;
+    var s = Math.min(vw / M.width, vh / M.height);
+    stage.style.left = Math.round((vw - M.width * s) / 2) + "px";
+    stage.style.top = Math.round((vh - M.height * s) / 2) + "px";
+    stage.style.transform = "scale(" + s + ")";
+    M._scale = s;
+  }
+  M._scale = 1;
+
+  // ── QA: the frame-by-frame check (no shell needed) ───────────────────────
+  function textEls() {
+    var out = [];
+    stage.querySelectorAll("*").forEach(function (el) {
+      if (el.closest("[data-qa-ignore]") || /^(SCRIPT|STYLE|svg|SVG)$/.test(el.tagName)) return;
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.textContent.trim()) { out.push(el); break; }
+      }
+    });
+    // A word span belongs to its line: check the block that holds split spans, not each span.
+    return out.filter(function (el) { return !(el.tagName === "SPAN" && el.parentElement && el.parentElement !== stage && out.indexOf(el.parentElement) === -1 && el.parentElement.querySelectorAll("span").length > 1 && (out.push(el.parentElement), true)); })
+      .filter(function (el, i, a) { return a.indexOf(el) === i; });
+  }
+  function effOpacity(el) {
+    var o = 1;
+    for (var e = el; e && e !== document.body; e = e.parentElement) {
+      var cs = getComputedStyle(e);
+      if (cs.display === "none" || cs.visibility === "hidden") return 0;
+      o *= parseFloat(cs.opacity);
+      if (o < 0.05) return o;
+    }
+    return o;
+  }
+  function boxOf(el) {
+    var sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), s = M._scale || 1;
+    return { x: (r.left - sr.left) / s, y: (r.top - sr.top) / s, w: r.width / s, h: r.height / s };
+  }
+  function label(el) { var t = (el.textContent || "").trim().replace(/\s+/g, " "); return t.length > 40 ? t.slice(0, 37) + "..." : t; }
+  function words(el) { return (el.textContent || "").trim().split(/\s+/).filter(Boolean).length; }
+  function inter(a, b) {
+    var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function signature() {
+    var s = "";
+    stage.querySelectorAll("*").forEach(function (el) { s += (el.getAttribute("style") || "") + "|"; if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) s += el.textContent; });
+    stage.querySelectorAll("canvas").forEach(function (c) { try { s += c.toDataURL("image/jpeg", 0.1).length; } catch (e) {} });
+    return s;
+  }
+
+  /** Sample the whole timeline and report what a viewer would trip on. */
+  M.check = function (opts) {
+    opts = opts || {};
+    var step = opts.step || 0.1, keep = M.t, issues = [], W = M.width, H = M.height, short = Math.min(W, H);
+    var mx = W * M.safe, my = H * M.safe, minPx = short * 0.026;
+    var els = textEls(), win = new Map(), seen = new Set(), streak = {}, lastSig = null, sameSince = 0;
+    function add(sev, rule, t, el, msg) {
+      var key = rule + "|" + (el ? label(el) : "") + (rule === "dead-stretch" ? Math.round(t) : "");
+      if (seen.has(key)) return; seen.add(key);
+      issues.push({ severity: sev, rule: rule, t: Math.round(t * 100) / 100, text: el ? label(el) : "", message: msg });
+    }
+    if (typeof gsap !== "undefined") {
+      var stray = gsap.globalTimeline.getChildren(false, true, true).filter(function (c) { return c !== M.tl; });
+      if (stray.length) add("P0", "stray-tweens", 0, null, stray.length + " animation(s) are not on Motion.timeline(): they run on the clock, so they will not render. Put every tween on the one timeline.");
+    }
+    if (document.getAnimations && document.getAnimations().length) add("P0", "css-animation", 0, null, "CSS animations or transitions are running. They do not follow seek(): drive that motion from the timeline instead.");
+    if (!M.tl) add("P0", "no-timeline", 0, null, "No Motion.timeline() was created.");
+    else {
+      var end = M.tl.totalDuration();
+      if (end > M.duration + 0.05) add("P0", "cut-off", M.duration, null, "The timeline runs " + end.toFixed(2) + "s but the video is " + M.duration + "s: the end is cut. Raise duration or tighten beats.");
+      if (end < M.duration - 1.5) add("P1", "dead-ending", end, null, "Nothing moves after " + end.toFixed(2) + "s of a " + M.duration + "s video. End on the last beat plus a ~1s hold.");
+      var b = M.beats();
+      if (b.length < 2) add("P2", "no-beats", 0, null, "Label the beats on the timeline (tl.addLabel) so the sheet and check can find them.");
+      for (var i = 1; i < b.length; i++) if (b[i].t - b[i - 1].t > 4) add("P2", "slow-beat", b[i - 1].t, null, "Beat '" + b[i - 1].label + "' holds " + (b[i].t - b[i - 1].t).toFixed(1) + "s before the next. Reels want a new beat every 1-3s.");
+    }
+    for (var t = 0; t <= M.duration + 1e-6; t += step) {
+      M.seek(t);
+      var vis = [];
+      els.forEach(function (el) {
+        var bx = boxOf(el);
+        var on = bx.w > 1 && bx.h > 1 && bx.x < W && bx.y < H && bx.x + bx.w > 0 && bx.y + bx.h > 0 && effOpacity(el) >= 0.5;
+        var w = win.get(el) || { start: null, spans: [] };
+        if (on && w.start === null) w.start = t;
+        if (!on && w.start !== null) { w.spans.push([w.start, t]); w.start = null; }
+        win.set(el, w);
+        if (!on) { streak[label(el) + "out"] = 0; streak[label(el) + "clip"] = 0; return; }
+        vis.push({ el: el, b: bx });
+        var clipped = bx.x < -1 || bx.y < -1 || bx.x + bx.w > W + 1 || bx.y + bx.h > H + 1;
+        var outSafe = bx.x < mx - 2 || bx.y < my - 2 || bx.x + bx.w > W - mx + 2 || bx.y + bx.h > H - my + 2;
+        streak[label(el) + "clip"] = clipped ? (streak[label(el) + "clip"] || 0) + step : 0;
+        streak[label(el) + "out"] = outSafe ? (streak[label(el) + "out"] || 0) + step : 0;
+        if (streak[label(el) + "clip"] >= 0.3) add("P0", "clipped", t, el, "Text runs off the frame.");
+        else if (streak[label(el) + "out"] >= 0.5 && !el.closest("[data-qa-edge]")) add("P1", "outside-safe-area", t, el, "Text sits in the outer " + Math.round(M.safe * 100) + "% of the frame, where players and phones crop it.");
+        var fs = parseFloat(getComputedStyle(el).fontSize) * (el.offsetHeight ? (bx.h / el.offsetHeight) : 1);
+        if (fs < minPx && !el.closest("[data-qa-small]")) add("P1", "text-too-small", t, el, "Renders at " + Math.round(fs) + "px; under " + Math.round(minPx) + "px it is unreadable on a phone. Mark deliberate micro-labels data-qa-small.");
+      });
+      for (var a = 0; a < vis.length; a++) for (var c = a + 1; c < vis.length; c++) {
+        var A = vis[a], B = vis[c];
+        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        var ov = inter(A.b, B.b), small = Math.min(A.b.w * A.b.h, B.b.w * B.b.h);
+        var k = label(A.el) + "~" + label(B.el);
+        streak[k] = ov > small * 0.2 ? (streak[k] || 0) + step : 0;
+        if (streak[k] >= 0.3) add("P1", "text-overlap", t, A.el, "Overlaps \"" + label(B.el) + "\".");
+      }
+      if (t <= 0.3 + 1e-6 && t + step > 0.3 && vis.length === 0) add("P1", "slow-open", 0.3, null, "No words on screen by 0.3s. The first beat should read within ~8 frames, unless the open is a deliberate picture.");
+      var sig = signature();
+      if (sig !== lastSig) { lastSig = sig; sameSince = t; }
+      else if (t - sameSince > 2.5 && t < M.duration - 1.5) add("P2", "dead-stretch", sameSince, null, "Nothing moves from " + sameSince.toFixed(1) + "s for over 2.5s. Hold a landed title, but keep something alive (a drift, a counter, a cursor).");
+    }
+    win.forEach(function (w, el) {
+      if (w.start !== null) w.spans.push([w.start, M.duration + step]);
+      w.spans.forEach(function (sp) {
+        var need = 0.5 + 0.3 * words(el), have = sp[1] - sp[0];
+        if (have + 1e-6 < need && sp[1] <= M.duration && !el.closest("[data-qa-flash]")) add("P1", "too-fast-to-read", sp[0], el, "On screen " + have.toFixed(1) + "s; " + words(el) + " word(s) need " + need.toFixed(1) + "s (0.5s + 0.3s a word). Mark a deliberate flash data-qa-flash.");
+      });
+    });
+    M.seek(keep);
+    var order = { P0: 0, P1: 1, P2: 2 };
+    issues.sort(function (x, y) { return order[x.severity] - order[y.severity] || x.t - y.t; });
+    return { ok: !issues.some(function (i) { return i.severity !== "P2"; }), duration: M.duration, beats: M.beats(), texts: els.length, issues: issues };
+  };
+
+  // ── contact sheet: the stage cloned at each beat (no shell needed) ───────
+  M.sheetTimes = function () {
+    var b = M.beats(), times = [];
+    if (b.length >= 2) {
+      b.forEach(function (x, i) { var next = i + 1 < b.length ? b[i + 1].t : M.duration; times.push({ t: Math.min(x.t + Math.min(0.8, (next - x.t) * 0.6), M.duration - 0.01), label: x.label }); });
+    } else {
+      for (var i = 0; i < 12; i++) times.push({ t: (M.duration * (i + 0.5)) / 12, label: "" });
+    }
+    return times;
+  };
+
+  // ── player UI (preview only) ─────────────────────────────────────────────
+  function fmt(t) { var m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
+  function css(el, o) { Object.assign(el.style, o); return el; }
+  function btn(txt, title, fn) { var b = document.createElement("button"); b.textContent = txt; b.title = title; b.onclick = fn; css(b, { background: "#26262b", color: "#eee", border: "1px solid #3a3a40", borderRadius: "8px", padding: "6px 12px", font: "600 13px system-ui", cursor: "pointer" }); return b; }
+  function buildUI() {
+    css(document.body, { margin: "0", background: "#0b0b0c", overflow: "hidden", height: "100vh" });
+    var bar = css(document.createElement("div"), { position: "fixed", left: "0", right: "0", bottom: "0", height: "64px", display: "flex", alignItems: "center", gap: "10px", padding: "0 14px", background: "#151518", borderTop: "1px solid #2a2a2e", boxSizing: "border-box", font: "13px system-ui", color: "#ccc", zIndex: 10 });
+    ui.play = btn("❚❚", "Play / pause (space)", function () { setPlaying(!playing); });
+    ui.time = css(document.createElement("span"), { minWidth: "92px", fontVariantNumeric: "tabular-nums" });
+    var track = css(document.createElement("div"), { position: "relative", flex: "1", height: "28px" });
+    ui.range = document.createElement("input"); ui.range.type = "range"; ui.range.min = 0; ui.range.max = M.duration; ui.range.step = 1 / M.fps;
+    css(ui.range, { position: "absolute", left: 0, right: 0, top: "6px", width: "100%", margin: 0, accentColor: "#e8e8e8" });
+    ui.range.oninput = function () { setPlaying(false); M.seek(parseFloat(ui.range.value)); sync(); };
+    track.appendChild(ui.range);
+    M.beats().forEach(function (b) {
+      var tick = css(document.createElement("div"), { position: "absolute", top: "0", width: "2px", height: "8px", background: "#f0a030", left: (b.t / M.duration * 100) + "%", cursor: "pointer" });
+      tick.title = b.label + " · " + fmt(b.t); tick.onclick = function () { setPlaying(false); M.seek(b.t); sync(); };
+      track.appendChild(tick);
+    });
+    ui.loop = btn("Loop ✓", "Loop playback", function () { loop = !loop; ui.loop.textContent = loop ? "Loop ✓" : "Loop"; });
+    bar.append(ui.play, ui.time, track, btn("Sheet", "Contact sheet: a still of every beat", showSheet), btn("Check", "Check every frame for problems a viewer would hit", showCheck), ui.loop);
+    document.body.appendChild(bar);
+    window.addEventListener("resize", layoutStage);
+    window.addEventListener("keydown", function (e) {
+      if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+      if (e.code === "ArrowRight" || e.code === "ArrowLeft") { setPlaying(false); M.seek(M.t + (e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 1 / M.fps)); sync(); }
+      if (e.code === "Escape") closeOverlay();
+    });
+  }
+  function sync() { ui.time.textContent = fmt(M.t) + " / " + fmt(M.duration); ui.range.value = M.t; ui.play.textContent = playing ? "❚❚" : "▶"; }
+  function setPlaying(p) {
+    playing = p; lastNow = performance.now();
+    if (audioEl) { try { audioEl.currentTime = M.t; if (p) audioEl.play().catch(function () {}); else audioEl.pause(); } catch (e) {} }
+    sync();
+  }
+  function tick(now) {
+    if (playing) {
+      var dt = (now - lastNow) / 1000; lastNow = now;
+      var t = M.t + dt;
+      if (t >= M.duration) { if (loop) { t = 0; if (audioEl) audioEl.currentTime = 0; } else { t = M.duration; setPlaying(false); } }
+      M.seek(t); sync();
+    }
+    requestAnimationFrame(tick);
+  }
+  var overlay = null;
+  function closeOverlay() { if (overlay) { overlay.remove(); overlay = null; } }
+  function openOverlay(title) {
+    closeOverlay(); setPlaying(false);
+    overlay = css(document.createElement("div"), { position: "fixed", inset: "0 0 64px 0", background: "rgba(8,8,10,0.96)", overflow: "auto", zIndex: 20, padding: "18px", boxSizing: "border-box", font: "13px system-ui", color: "#ddd" });
+    var head = css(document.createElement("div"), { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" });
+    head.innerHTML = "<strong style='font-size:15px'>" + title + "</strong>";
+    head.appendChild(btn("Close", "Close (Esc)", closeOverlay));
+    overlay.appendChild(head); document.body.appendChild(overlay);
+    return overlay;
+  }
+  function showSheet() {
+    var o = openOverlay("Contact sheet: one still per beat"), keep = M.t;
+    var grid = css(document.createElement("div"), { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "12px" });
+    o.appendChild(grid);
+    M.sheetTimes().forEach(function (f) {
+      M.seek(f.t);
+      var cell = css(document.createElement("div"), { cursor: "pointer" });
+      var box = css(document.createElement("div"), { position: "relative", width: "100%", aspectRatio: M.width + " / " + M.height, overflow: "hidden", borderRadius: "6px", border: "1px solid #333" });
+      var clone = stage.cloneNode(true);
+      var src = stage.querySelectorAll("canvas"), dst = clone.querySelectorAll("canvas");
+      for (var i = 0; i < src.length; i++) { try { dst[i].getContext("2d").drawImage(src[i], 0, 0); } catch (e) {} }
+      clone.removeAttribute("id"); clone.querySelectorAll("[id]").forEach(function (n) { n.dataset.cloneId = n.id; });
+      css(clone, { position: "absolute", left: "0", top: "0", transformOrigin: "0 0" });
+      box.appendChild(clone); cell.appendChild(box);
+      var cap = css(document.createElement("div"), { marginTop: "4px", color: "#aaa" }); cap.textContent = fmt(f.t) + (f.label ? "  ·  " + f.label : "");
+      cell.appendChild(cap);
+      cell.onclick = function () { closeOverlay(); M.seek(f.t); sync(); };
+      grid.appendChild(cell);
+      requestAnimationFrame(function () { clone.style.transform = "scale(" + box.clientWidth / M.width + ")"; });
+    });
+    M.seek(keep);
+  }
+  function showCheck() {
+    var o = openOverlay("Check"), r = M.check();
+    var sum = css(document.createElement("p"), { margin: "0 0 10px" });
+    sum.textContent = r.issues.length ? r.issues.length + " issue(s). P0 breaks the video, P1 a viewer notices, P2 polish. Click one to jump there." : "No issues found in " + Math.round(M.duration * 10) + " sampled frames.";
+    o.appendChild(sum);
+    r.issues.forEach(function (i) {
+      var row = css(document.createElement("div"), { padding: "8px 10px", borderBottom: "1px solid #2a2a2e", cursor: "pointer" });
+      row.innerHTML = "<b style='color:" + (i.severity === "P0" ? "#ff6b5a" : i.severity === "P1" ? "#f0b040" : "#8ab") + "'>" + i.severity + "</b> " + fmt(i.t) + " · <code>" + i.rule + "</code> " + (i.text ? "“" + i.text.replace(/</g, "&lt;") + "” " : "") + "<span style='color:#999'>" + i.message.replace(/</g, "&lt;") + "</span>";
+      row.onclick = function () { closeOverlay(); M.seek(i.t); sync(); };
+      o.appendChild(row);
+    });
+    var copy = btn("Copy report for Claude", "Copy the issues as text to paste back into the chat", function () {
+      var txt = "Motion check: " + (r.issues.length ? r.issues.map(function (i) { return i.severity + " " + i.t + "s " + i.rule + (i.text ? " \"" + i.text + "\"" : "") + ": " + i.message; }).join("\n") : "no issues");
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { copy.textContent = "Copied"; }, function () { window.prompt("Copy this:", txt); });
+    });
+    css(copy, { marginTop: "14px" });
+    o.appendChild(copy);
+  }
+
+  function start() {
+    layoutStage();
+    if (!M.tl) console.warn("[motion] no Motion.timeline() yet");
+    M.seek(0);
+    var fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    var imgs = Array.prototype.slice.call(document.querySelectorAll("#stage img")).map(function (img) { return img.complete ? null : new Promise(function (r) { img.onload = img.onerror = r; }); });
+    Promise.all([fonts].concat(imgs)).then(function () {
+      M.seek(0);
+      if (RENDER) { css(document.body, { margin: "0", overflow: "hidden", background: "#000" }); M._readyResolve(true); return; }
+      buildUI();
+      if (M.audio) { audioEl = new Audio(M.audio); audioEl.preload = "auto"; }
+      if (qs.has("t")) { M.seek(parseFloat(qs.get("t"))); setPlaying(false); } else setPlaying(!qs.has("paused"));
+      sync(); M._readyResolve(true); requestAnimationFrame(tick);
+    });
+  }
+  window.Motion = M; window.__motion = M;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(start, 0); });
+  else setTimeout(start, 0);
+})();
+</script>
+
+<!-- THE TIMELINE: setup, then every tween on the one timeline. Labels = beats. -->
+<script>
+  Motion.setup({ width: 1920, height: 1080, fps: 30, duration: 4 });
+  const tl = Motion.timeline();
+  tl.addLabel("hook", 0)
+    .from("#s1 .title", { y: 60, opacity: 0, duration: 0.7 }, "hook")
+    .addLabel("line", 0.6)
+    .from("#s1 .sub", { y: 24, opacity: 0, duration: 0.5 }, "line")
+    .to({}, { duration: 1.2 }); // hold
+</script>
+</body>
+</html>
