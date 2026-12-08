@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "author": { "name": "Cliptalk", "email": "support@cliptalk.pro", "url": "https://www.cliptalk.pro" },
   "homepage": "https://www.cliptalk.pro/claude-motion-graphics",
-  "repository": "https://github.com/cliptalk/claude-motion-graphics",
+  "repository": "https://github.com/Cliptalk/claude-motion-graphics",
   "license": "MIT",
   "keywords": ["motion-graphics", "video", "animation", "gsap", "kinetic-typography", "launch-video", "explainer"],
   "skills": "./skills/",

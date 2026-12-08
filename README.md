@@ -2,13 +2,15 @@
 
 **Motion graphics in the look of the 64 most viral Claude-made videos, for any Claude plan.** Launch reels, product promos, kinetic typography, animated explainers and data stories, written as code by your agent.
 
-[![skills.sh](https://skills.sh/b/cliptalk/claude-motion-graphics)](https://skills.sh/cliptalk/claude-motion-graphics)
+[![skills.sh](https://skills.sh/b/Cliptalk/claude-motion-graphics)](https://skills.sh/Cliptalk/claude-motion-graphics)
 
-<!-- HERO: the launch reel made with this skill. Animated WebP on the CDN, linking to the MP4. -->
+[![A 15-second launch reel made with this skill](assets/demo.webp)](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/launch-reel.mp4)
+
+*Made with this skill by an agent that had only the skill: [`example-launch-reel.html`](skills/cliptalk-motion-graphics/assets/example-launch-reel.html), style `viewfinder-hud`. [Watch the MP4](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/launch-reel.mp4).*
 
 - **64 styles from real viral reels.** Each one has its look in words, a reference sheet of stills, the original post and a paste-ready prompt. Browse them as videos at [cliptalk.pro/claude-motion-graphics](https://www.cliptalk.pro/claude-motion-graphics).
 - **One HTML file plays right in the chat.** It shows as a Claude artifact with a scrubber, beat markers and a contact sheet. No Team plan or Claude Motion needed.
-- **It checks itself, frame by frame.** Text that leaves too fast, overlaps, crops at the edge or is too small to read on a phone. It runs in the chat (the **Check** button) and in the terminal.
+- **It checks itself, frame by frame.** Text that leaves too fast, overlaps, gets cropped by a mask or the frame edge, or is too small to read on a phone. It runs in the chat (the **Check** button) and in the terminal.
 - **It renders to MP4** in Claude Code, Codex or Cursor. The render seeks the same timeline the preview plays, so what you scrubbed is what you get.
 - **Craft built in:** beat sheets, type scales, easing by role, transitions with a cause, and a list of the "every AI video looks like this" defaults to avoid.
 
@@ -17,20 +19,20 @@
 **Any agent** (Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode and more):
 
 ```bash
-npx skills add cliptalk/claude-motion-graphics
+npx skills add Cliptalk/claude-motion-graphics
 ```
 
-**Claude Code plugin** (updates itself):
+**Claude Code plugin** (updates itself), from the [Cliptalk marketplace](https://github.com/Cliptalk/skills):
 
 ```bash
-claude plugin marketplace add cliptalk/claude-motion-graphics
+claude plugin marketplace add Cliptalk/skills
 claude plugin install cliptalk-motion-graphics@cliptalk
 ```
 
 <details>
-<summary><b>Claude.ai and Claude Desktop</b> (Free, Pro, Max, Team)</summary>
+<summary><b>Claude.ai and Claude Desktop</b></summary>
 
-1. Download [`cliptalk-motion-graphics.zip`](https://github.com/cliptalk/claude-motion-graphics/releases/latest/download/cliptalk-motion-graphics.zip).
+1. Download [`cliptalk-motion-graphics.zip`](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/cliptalk-motion-graphics.zip).
 2. In Claude, open **Settings → Capabilities** and turn on **Code execution and file creation**.
 3. **Customize → Skills → + → Upload a skill**, and choose the zip.
 4. Ask for a motion graphic. It plays as an artifact in the chat.
@@ -41,9 +43,9 @@ claude plugin install cliptalk-motion-graphics@cliptalk
 <summary><b>Codex, Copilot, Gemini CLI</b></summary>
 
 ```bash
-codex plugin marketplace add cliptalk/claude-motion-graphics
-copilot plugin marketplace add cliptalk/claude-motion-graphics && copilot plugin install cliptalk-motion-graphics@cliptalk
-gemini extensions install https://github.com/cliptalk/claude-motion-graphics --auto-update
+codex plugin marketplace add Cliptalk/skills
+copilot plugin marketplace add Cliptalk/skills && copilot plugin install cliptalk-motion-graphics@cliptalk
+gemini extensions install https://github.com/Cliptalk/claude-motion-graphics --auto-update
 ```
 
 </details>
@@ -107,4 +109,4 @@ Every frame is a pure function of time: one paused GSAP timeline plus `Motion.on
 
 ## License
 
-MIT © Cliptalk. Made by [Cliptalk](https://www.cliptalk.pro), the AI video tool.
+MIT © Cliptalk. Made by [Cliptalk](https://www.cliptalk.pro), the AI video tool. More skills: [Cliptalk/skills](https://github.com/Cliptalk/skills).
