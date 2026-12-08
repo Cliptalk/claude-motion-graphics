@@ -19,7 +19,8 @@ Read from the original frame by frame. Keep the system (the HUD, the grounds, th
 
 - Wide slam words: `font: 900 230px/0.9 var(--display); font-stretch: 125%; letter-spacing: -0.01em; text-transform: uppercase`.
 - Single-word beats ("IN.", "LINEAR."): `font-stretch: 100%`, 300–380 px, cream on black. The period is a vermilion circle.
-- HUD labels: `500 15px var(--mono)`, caps, `letter-spacing: .14em`, marked `data-qa-small`.
+- HUD labels: `500 15px var(--mono)`, caps, `letter-spacing: .14em`. The HUD is decoration, so its container carries `data-qa-ignore` (as in the markup below).
+- Kickers that carry copy (`IN THE CLAUDE CHAT →`): mono caps at 40–48 px, not HUD size.
 - Eases: `expo.out` for arrivals and `power3.in` for exits. `back.out(1.8)` only for the dot pops.
 
 ### Grounds: a new full-bleed color on every beat (hard cuts)
@@ -109,5 +110,7 @@ tl.fromTo("#s6 .bar", { scaleY: 0, filter: "blur(10px)", transformOrigin: "50% 1
 **6. End card on vermilion:** a 12-spoke asterisk mark spins in (−90° → 0°) beside the wordmark slam. A serif italic line masks up beneath it, then a mono info row (`SHOWREEL 2026 · 15 SECONDS · EVERY FRAME WRITTEN IN CODE · AVAILABLE NOW`). Hold 1.5 s.
 
 ### Pacing
+
+The original opens on a few black frames. Still land the first words by 0.3 s: the black can be the frame the first slam smears in from.
 
 At 120 BPM, a beat is 0.5 s and a scene is 4 beats (2 s). Speed up to 2-beat scenes in the middle (the one-word beats), and let the end card hold 3–4 beats. Cuts land on the beat: label times = `i * 0.5`.

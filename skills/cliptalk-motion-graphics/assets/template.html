@@ -123,17 +123,24 @@
   M._scale = 1;
 
   // ── QA: the frame-by-frame check (no shell needed) ───────────────────────
-  function textEls() {
-    var out = [];
-    stage.querySelectorAll("*").forEach(function (el) {
-      if (el.closest("[data-qa-ignore]") || /^(SCRIPT|STYLE|svg|SVG)$/.test(el.tagName)) return;
-      for (var n = el.firstChild; n; n = n.nextSibling) {
-        if (n.nodeType === 3 && n.textContent.trim()) { out.push(el); break; }
-      }
-    });
-    // A word span belongs to its line: check the block that holds split spans, not each span.
-    return out.filter(function (el) { return !(el.tagName === "SPAN" && el.parentElement && el.parentElement !== stage && out.indexOf(el.parentElement) === -1 && el.parentElement.querySelectorAll("span").length > 1 && (out.push(el.parentElement), true)); })
-      .filter(function (el, i, a) { return a.indexOf(el) === i; });
+  // A "unit" is one line or block of text as a viewer reads it: split word and
+  // letter spans, and inline marks like a colored period, belong to their block.
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function isInline(el) { var d = getComputedStyle(el).display; return d === "inline" || d === "inline-block" || d === "contents"; }
+  // The text units on screen at this frame, el → its text nodes (collected per
+  // frame: counters and typed text replace their nodes, and some start empty).
+  function textUnits() {
+    var map = new Map();
+    var w = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    for (var n = w.nextNode(); n; n = w.nextNode()) {
+      var el = n.parentElement;
+      if (!n.textContent.trim() || !el || el.closest("[data-qa-ignore]") || /^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
+      if (el.namespaceURI === SVGNS) { el = el.closest("text") || el; }
+      else while (el.parentElement && el.parentElement !== stage && isInline(el)) el = el.parentElement;
+      if (!map.has(el)) map.set(el, []);
+      map.get(el).push(n);
+    }
+    return map;
   }
   function effOpacity(el) {
     var o = 1;
@@ -145,16 +152,84 @@
     }
     return o;
   }
-  function boxOf(el) {
-    var sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), s = M._scale || 1;
-    return { x: (r.left - sr.left) / s, y: (r.top - sr.top) / s, w: r.width / s, h: r.height / s };
-  }
-  function label(el) { var t = (el.textContent || "").trim().replace(/\s+/g, " "); return t.length > 40 ? t.slice(0, 37) + "..." : t; }
-  function words(el) { return (el.textContent || "").trim().split(/\s+/).filter(Boolean).length; }
+  function toStage(r) { var sr = stage.getBoundingClientRect(), s = M._scale || 1; return { x: (r.left - sr.left) / s, y: (r.top - sr.top) / s, w: r.width / s, h: r.height / s }; }
   function inter(a, b) {
-    var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-    return w > 0 && h > 0 ? w * h : 0;
+    var x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;
+    return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null;
   }
+  function area(r) { return r ? r.w * r.h : 0; }
+  // The box an element's clip-path keeps (inset, circle, ellipse, polygon: by its bounding box).
+  function clipPathBox(e, box) {
+    var cp = getComputedStyle(e).clipPath;
+    if (!cp || cp === "none") return null;
+    var s = e.offsetWidth ? box.w / e.offsetWidth : 1;
+    var len = function (v, ref) { v = String(v).trim(); return v.slice(-1) === "%" ? parseFloat(v) / 100 * ref : (parseFloat(v) || 0) * s; };
+    var m = cp.match(/^inset\(([^)]*)\)/);
+    if (m) {
+      var p = m[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+      var top = p[0], right = p[1] || top, bottom = p[2] || top, left = p[3] || right;
+      var t = len(top, box.h), r = len(right, box.w), b = len(bottom, box.h), l = len(left, box.w);
+      return { x: box.x + l, y: box.y + t, w: Math.max(0, box.w - l - r), h: Math.max(0, box.h - t - b) };
+    }
+    m = cp.match(/^(circle|ellipse)\(([^)]*)\)/);
+    if (m) {
+      var parts = m[2].split(" at "), radii = (parts[0] || "50%").trim().split(/\s+/), at = (parts[1] || "50% 50%").trim().split(/\s+/);
+      var diag = Math.sqrt(box.w * box.w + box.h * box.h) / Math.SQRT2;
+      var rx = m[1] === "circle" ? len(radii[0], diag) : len(radii[0], box.w), ry = m[1] === "circle" ? rx : len(radii[1] || radii[0], box.h);
+      var cx = box.x + len(at[0], box.w), cy = box.y + len(at[1] || "50%", box.h);
+      return { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry };
+    }
+    m = cp.match(/^polygon\(([^)]*)\)/);
+    if (m) {
+      var xs = [], ys = [];
+      m[1].split(",").forEach(function (pt) { var c = pt.trim().split(/\s+/); if (c.length >= 2) { xs.push(len(c[c.length - 2], box.w)); ys.push(len(c[c.length - 1], box.h)); } });
+      if (xs.length) return { x: box.x + Math.min.apply(null, xs), y: box.y + Math.min.apply(null, ys), w: Math.max.apply(null, xs) - Math.min.apply(null, xs), h: Math.max.apply(null, ys) - Math.min.apply(null, ys) };
+    }
+    return null;
+  }
+  // What the ancestors between el and the stage let through: overflow boxes and clip-paths.
+  function clipOf(el) {
+    var c = { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
+    for (var e = el; e && e !== stage; e = e.parentElement) {
+      var cs = getComputedStyle(e), box = null;
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { box = toStage(e.getBoundingClientRect()); c = inter(c, box) || { x: 0, y: 0, w: 0, h: 0 }; }
+      var cpb = clipPathBox(e, box || toStage(e.getBoundingClientRect()));
+      if (cpb) c = inter(c, cpb) || { x: 0, y: 0, w: 0, h: 0 };
+    }
+    return c;
+  }
+  // One unit at the current frame: the glyph boxes a viewer can actually see.
+  function measure(u) {
+    var full = 0, opaque = 0, kept = 0, inStage = 0, box = null, minFs = Infinity, W = M.width, H = M.height, stageBox = { x: 0, y: 0, w: W, h: H };
+    u.nodes.forEach(function (n) {
+      var parent = n.parentElement, op = effOpacity(parent), rects;
+      if (parent.namespaceURI === SVGNS) rects = [parent.getBoundingClientRect()];
+      else { var rg = document.createRange(); rg.selectNodeContents(n); rects = Array.prototype.slice.call(rg.getClientRects()); }
+      var clip = clipOf(parent);
+      rects.forEach(function (rr) {
+        // The glyph core: a text line box is taller than its letters (line-height,
+        // ascent/descent), and line masks clip exactly that slack.
+        var r0 = toStage(rr); if (r0.w < 0.5 || r0.h < 0.5) return;
+        var r = { x: r0.x, y: r0.y + r0.h * 0.2, w: r0.w, h: r0.h * 0.6 };
+        var a = area(r); full += a;
+        if (op < 0.5) return;
+        opaque += a;
+        var k = inter(r, clip); kept += area(k);
+        var vis = k && inter(k, stageBox); inStage += area(vis);
+        if (vis) box = box ? { x: Math.min(box.x, vis.x), y: Math.min(box.y, vis.y), w: Math.max(box.x + box.w, vis.x + vis.w) - Math.min(box.x, vis.x), h: Math.max(box.y + box.h, vis.y + vis.h) - Math.min(box.y, vis.y) } : vis;
+      });
+      if (op >= 0.5 && parent.namespaceURI !== SVGNS && rects.length) {
+        var sc = parent.offsetHeight ? (parent.getBoundingClientRect().height / (M._scale || 1)) / parent.offsetHeight : 1;
+        minFs = Math.min(minFs, parseFloat(getComputedStyle(parent).fontSize) * sc);
+      }
+    });
+    return { on: full > 0 && inStage / full >= 0.6, opaque: opaque, keptFrac: opaque ? kept / opaque : 1, stageFrac: kept ? inStage / kept : 1, box: box, fs: minFs };
+  }
+  var uids = new WeakMap(), nextUid = 0;
+  function uid(el) { if (!uids.has(el)) uids.set(el, "u" + nextUid++); return uids.get(el); }
+  function label(el) { var t = (el.textContent || "").trim().replace(/\s+/g, " "); return t.length > 40 ? t.slice(0, 37) + "..." : t; }
+  // Words a viewer reads: tokens with a letter or digit (not "·", "→" or "$").
+  function words(el) { return (el.textContent || "").trim().split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length; }
   function signature() {
     var s = "";
     stage.querySelectorAll("*").forEach(function (el) { s += (el.getAttribute("style") || "") + "|"; if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) s += el.textContent; });
@@ -166,15 +241,16 @@
   M.check = function (opts) {
     opts = opts || {};
     var step = opts.step || 0.1, keep = M.t, issues = [], W = M.width, H = M.height, short = Math.min(W, H);
-    var mx = W * M.safe, my = H * M.safe, minPx = short * 0.026;
-    var els = textEls(), win = new Map(), seen = new Set(), streak = {}, lastSig = null, sameSince = 0;
+    var mx = W * M.safe, my = H * M.safe, minPx = short * 0.026, copyPx = short * 0.037;
+    var known = new Map(), win = new Map(), seen = new Set(), streak = {}, last = new Map(), lastSig = null, sameSince = 0;
     function add(sev, rule, t, el, msg) {
-      var key = rule + "|" + (el ? label(el) : "") + (rule === "dead-stretch" ? Math.round(t) : "");
+      var key = rule + "|" + (el ? uid(el) : "") + (rule === "dead-stretch" ? Math.round(t) : "");
       if (seen.has(key)) return; seen.add(key);
       issues.push({ severity: sev, rule: rule, t: Math.round(t * 100) / 100, text: el ? label(el) : "", message: msg });
     }
+    function run(key, cond, need) { streak[key] = cond ? (streak[key] || 0) + step : 0; return streak[key] >= need - 1e-6; }
     if (typeof gsap !== "undefined") {
-      var stray = gsap.globalTimeline.getChildren(false, true, true).filter(function (c) { return c !== M.tl; });
+      var stray = gsap.globalTimeline.getChildren(false, true, true).filter(function (c) { return c !== M.tl && c.duration() > 0; });
       if (stray.length) add("P0", "stray-tweens", 0, null, stray.length + " animation(s) are not on Motion.timeline(): they run on the clock, so they will not render. Put every tween on the one timeline.");
     }
     if (document.getAnimations && document.getAnimations().length) add("P0", "css-animation", 0, null, "CSS animations or transitions are running. They do not follow seek(): drive that motion from the timeline instead.");
@@ -182,63 +258,68 @@
     else {
       var end = M.tl.totalDuration();
       if (end > M.duration + 0.05) add("P0", "cut-off", M.duration, null, "The timeline runs " + end.toFixed(2) + "s but the video is " + M.duration + "s: the end is cut. Raise duration or tighten beats.");
-      if (end < M.duration - 1.5) add("P1", "dead-ending", end, null, "Nothing moves after " + end.toFixed(2) + "s of a " + M.duration + "s video. End on the last beat plus a ~1s hold.");
+      if (end < M.duration - 1.5) add("P1", "dead-ending", end, null, "Nothing on the timeline moves after " + end.toFixed(2) + "s of a " + M.duration + "s video. End on the last beat plus a ~1s hold.");
       var b = M.beats();
       if (b.length < 2) add("P2", "no-beats", 0, null, "Label the beats on the timeline (tl.addLabel) so the sheet and check can find them.");
       for (var i = 1; i < b.length; i++) if (b[i].t - b[i - 1].t > 4) add("P2", "slow-beat", b[i - 1].t, null, "Beat '" + b[i - 1].label + "' holds " + (b[i].t - b[i - 1].t).toFixed(1) + "s before the next. Reels want a new beat every 1-3s.");
     }
-    for (var t = 0; t <= M.duration + 1e-6; t += step) {
+    var steps = Math.round(M.duration / step);
+    for (var k = 0; k <= steps; k++) {
+      var t = Math.min(M.duration, Math.round(k * step * 1000) / 1000);
       M.seek(t);
-      var vis = [];
-      els.forEach(function (el) {
-        var bx = boxOf(el);
-        var on = bx.w > 1 && bx.h > 1 && bx.x < W && bx.y < H && bx.x + bx.w > 0 && bx.y + bx.h > 0 && effOpacity(el) >= 0.5;
+      var vis = [], cur = textUnits();
+      cur.forEach(function (nodes, el) { if (!known.has(el)) known.set(el, true); });
+      known.forEach(function (_, el) {
+        var id = uid(el), m = measure({ el: el, nodes: cur.get(el) || [] });
         var w = win.get(el) || { start: null, spans: [] };
-        if (on && w.start === null) w.start = t;
-        if (!on && w.start !== null) { w.spans.push([w.start, t]); w.start = null; }
+        if (m.on && w.start === null) w.start = t;
+        if (!m.on && w.start !== null) { w.spans.push([w.start, t]); w.start = null; }
         win.set(el, w);
-        if (!on) { streak[label(el) + "out"] = 0; streak[label(el) + "clip"] = 0; return; }
-        vis.push({ el: el, b: bx });
-        var clipped = bx.x < -1 || bx.y < -1 || bx.x + bx.w > W + 1 || bx.y + bx.h > H + 1;
-        var outSafe = bx.x < mx - 2 || bx.y < my - 2 || bx.x + bx.w > W - mx + 2 || bx.y + bx.h > H - my + 2;
-        streak[label(el) + "clip"] = clipped ? (streak[label(el) + "clip"] || 0) + step : 0;
-        streak[label(el) + "out"] = outSafe ? (streak[label(el) + "out"] || 0) + step : 0;
-        if (streak[label(el) + "clip"] >= 0.3) add("P0", "clipped", t, el, "Text runs off the frame.");
-        else if (streak[label(el) + "out"] >= 0.5 && !el.closest("[data-qa-edge]")) add("P1", "outside-safe-area", t, el, "Text sits in the outer " + Math.round(M.safe * 100) + "% of the frame, where players and phones crop it.");
-        var fs = parseFloat(getComputedStyle(el).fontSize) * (el.offsetHeight ? (bx.h / el.offsetHeight) : 1);
-        if (fs < minPx && !el.closest("[data-qa-small]")) add("P1", "text-too-small", t, el, "Renders at " + Math.round(fs) + "px; under " + Math.round(minPx) + "px it is unreadable on a phone. Mark deliberate micro-labels data-qa-small.");
+        var prev = last.get(el); last.set(el, m);
+        var settled = prev && Math.abs(prev.keptFrac - m.keptFrac) < 0.01;
+        if (run(id + "|crop", m.opaque > 0 && m.keptFrac > 0.02 && m.keptFrac < 0.97 && settled, 0.5)) add("P1", "text-cropped", t, el, "About " + Math.round((1 - m.keptFrac) * 100) + "% of the text is hidden by a mask or an overflow box and stays that way. Widen the box or finish the reveal.");
+        if (!m.on || !m.box) { run(id + "|clip", false, 1); run(id + "|out", false, 1); run(id + "|small", false, 1); return; }
+        vis.push({ el: el, b: m.box });
+        var bx = m.box;
+        if (run(id + "|clip", m.stageFrac < 0.98, 0.3)) add("P0", "clipped", t, el, "Text runs off the frame.");
+        else if (run(id + "|out", bx.x < mx - 2 || bx.y < my - 2 || bx.x + bx.w > W - mx + 2 || bx.y + bx.h > H - my + 2, 0.5) && !el.closest("[data-qa-edge]")) add("P1", "outside-safe-area", t, el, "Text sits in the outer " + Math.round(M.safe * 100) + "% of the frame, where players and phones crop it.");
+        if (m.fs < Infinity && !el.closest("[data-qa-small]")) {
+          if (run(id + "|small", m.fs < minPx, 0.3)) add("P1", "text-too-small", t, el, "Renders at " + Math.round(m.fs) + "px; under " + Math.round(minPx) + "px it is unreadable on a phone. Mark deliberate micro-labels data-qa-small.");
+          else if (m.fs < copyPx && words(el) >= 3) add("P2", "small-copy", t, el, "A " + words(el) + "-word line at " + Math.round(m.fs) + "px. Lines that carry copy read best at " + Math.round(short * 0.041) + "px or more.");
+        }
       });
       for (var a = 0; a < vis.length; a++) for (var c = a + 1; c < vis.length; c++) {
         var A = vis[a], B = vis[c];
         if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
-        var ov = inter(A.b, B.b), small = Math.min(A.b.w * A.b.h, B.b.w * B.b.h);
-        var k = label(A.el) + "~" + label(B.el);
-        streak[k] = ov > small * 0.2 ? (streak[k] || 0) + step : 0;
-        if (streak[k] >= 0.3) add("P1", "text-overlap", t, A.el, "Overlaps \"" + label(B.el) + "\".");
+        var ov = area(inter(A.b, B.b)), small = Math.min(area(A.b), area(B.b));
+        if (run(uid(A.el) + "~" + uid(B.el), ov > small * 0.2, 0.3)) add("P1", "text-overlap", t, A.el, "Overlaps \"" + label(B.el) + "\".");
       }
-      if (t <= 0.3 + 1e-6 && t + step > 0.3 && vis.length === 0) add("P1", "slow-open", 0.3, null, "No words on screen by 0.3s. The first beat should read within ~8 frames, unless the open is a deliberate picture.");
+      if (Math.abs(t - 0.3) < step / 2 && vis.length === 0) add("P1", "slow-open", 0.3, null, "No words on screen by 0.3s. The first beat should read within ~8 frames, unless the open is a deliberate picture.");
       var sig = signature();
       if (sig !== lastSig) { lastSig = sig; sameSince = t; }
       else if (t - sameSince > 2.5 && t < M.duration - 1.5) add("P2", "dead-stretch", sameSince, null, "Nothing moves from " + sameSince.toFixed(1) + "s for over 2.5s. Hold a landed title, but keep something alive (a drift, a counter, a cursor).");
     }
     win.forEach(function (w, el) {
-      if (w.start !== null) w.spans.push([w.start, M.duration + step]);
+      if (w.start !== null) w.spans.push([w.start, Infinity]);
       w.spans.forEach(function (sp) {
         var need = 0.5 + 0.3 * words(el), have = sp[1] - sp[0];
-        if (have + 1e-6 < need && sp[1] <= M.duration && !el.closest("[data-qa-flash]")) add("P1", "too-fast-to-read", sp[0], el, "On screen " + have.toFixed(1) + "s; " + words(el) + " word(s) need " + need.toFixed(1) + "s (0.5s + 0.3s a word). Mark a deliberate flash data-qa-flash.");
+        if (words(el) && sp[1] !== Infinity && have + 1e-6 < need && !el.closest("[data-qa-flash]")) add("P1", "too-fast-to-read", sp[0], el, "On screen " + have.toFixed(1) + "s; " + words(el) + " word(s) need " + need.toFixed(1) + "s (0.5s + 0.3s a word). Mark a deliberate flash data-qa-flash.");
       });
     });
     M.seek(keep);
     var order = { P0: 0, P1: 1, P2: 2 };
     issues.sort(function (x, y) { return order[x.severity] - order[y.severity] || x.t - y.t; });
-    return { ok: !issues.some(function (i) { return i.severity !== "P2"; }), duration: M.duration, beats: M.beats(), texts: els.length, issues: issues };
+    return { ok: !issues.some(function (i) { return i.severity !== "P2"; }), duration: M.duration, beats: M.beats(), texts: known.size, issues: issues };
   };
 
-  // ── contact sheet: the stage cloned at each beat (no shell needed) ───────
+  // ── contact sheet: one still per beat, once it has landed ────────────────
   M.sheetTimes = function () {
     var b = M.beats(), times = [];
     if (b.length >= 2) {
-      b.forEach(function (x, i) { var next = i + 1 < b.length ? b[i + 1].t : M.duration; times.push({ t: Math.min(x.t + Math.min(0.8, (next - x.t) * 0.6), M.duration - 0.01), label: x.label }); });
+      b.forEach(function (x, i) {
+        var next = i + 1 < b.length ? b[i + 1].t : M.duration, span = next - x.t;
+        times.push({ t: Math.max(x.t, Math.min(M.duration - 0.05, i + 1 < b.length ? x.t + Math.min(span * 0.7, span - 0.15) : M.duration - 0.2)), label: x.label });
+      });
     } else {
       for (var i = 0; i < 12; i++) times.push({ t: (M.duration * (i + 0.5)) / 12, label: "" });
     }
@@ -257,7 +338,7 @@
     var track = css(document.createElement("div"), { position: "relative", flex: "1", height: "28px" });
     ui.range = document.createElement("input"); ui.range.type = "range"; ui.range.min = 0; ui.range.max = M.duration; ui.range.step = 1 / M.fps;
     css(ui.range, { position: "absolute", left: 0, right: 0, top: "6px", width: "100%", margin: 0, accentColor: "#e8e8e8" });
-    ui.range.oninput = function () { setPlaying(false); M.seek(parseFloat(ui.range.value)); sync(); };
+    ui.range.oninput = function () { closeOverlay(); setPlaying(false); M.seek(parseFloat(ui.range.value)); sync(); };
     track.appendChild(ui.range);
     M.beats().forEach(function (b) {
       var tick = css(document.createElement("div"), { position: "absolute", top: "0", width: "2px", height: "8px", background: "#f0a030", left: (b.t / M.duration * 100) + "%", cursor: "pointer" });
@@ -303,24 +384,29 @@
   function showSheet() {
     var o = openOverlay("Contact sheet: one still per beat"), keep = M.t;
     var grid = css(document.createElement("div"), { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "12px" });
-    o.appendChild(grid);
-    M.sheetTimes().forEach(function (f) {
+    // Clones keep their ids so #stage CSS still applies. They are built detached
+    // (onFrame code that looks elements up cannot reach them) and shown after the
+    // playhead is back, so later seeks never touch a still.
+    var cells = M.sheetTimes().map(function (f) {
       M.seek(f.t);
-      var cell = css(document.createElement("div"), { cursor: "pointer" });
-      var box = css(document.createElement("div"), { position: "relative", width: "100%", aspectRatio: M.width + " / " + M.height, overflow: "hidden", borderRadius: "6px", border: "1px solid #333" });
       var clone = stage.cloneNode(true);
       var src = stage.querySelectorAll("canvas"), dst = clone.querySelectorAll("canvas");
       for (var i = 0; i < src.length; i++) { try { dst[i].getContext("2d").drawImage(src[i], 0, 0); } catch (e) {} }
-      clone.removeAttribute("id"); clone.querySelectorAll("[id]").forEach(function (n) { n.dataset.cloneId = n.id; });
-      css(clone, { position: "absolute", left: "0", top: "0", transformOrigin: "0 0" });
-      box.appendChild(clone); cell.appendChild(box);
-      var cap = css(document.createElement("div"), { marginTop: "4px", color: "#aaa" }); cap.textContent = fmt(f.t) + (f.label ? "  ·  " + f.label : "");
-      cell.appendChild(cap);
-      cell.onclick = function () { closeOverlay(); M.seek(f.t); sync(); };
-      grid.appendChild(cell);
-      requestAnimationFrame(function () { clone.style.transform = "scale(" + box.clientWidth / M.width + ")"; });
+      css(clone, { position: "absolute", left: "0", top: "0", transformOrigin: "0 0", pointerEvents: "none" });
+      return { f: f, clone: clone };
     });
     M.seek(keep);
+    cells.forEach(function (c) {
+      var cell = css(document.createElement("div"), { cursor: "pointer" });
+      var box = css(document.createElement("div"), { position: "relative", width: "100%", aspectRatio: M.width + " / " + M.height, overflow: "hidden", borderRadius: "6px", border: "1px solid #333" });
+      box.appendChild(c.clone); cell.appendChild(box);
+      var cap = css(document.createElement("div"), { marginTop: "4px", color: "#aaa" }); cap.textContent = fmt(c.f.t) + (c.f.label ? "  ·  " + c.f.label : "");
+      cell.appendChild(cap);
+      cell.onclick = function () { closeOverlay(); M.seek(c.f.t); sync(); };
+      grid.appendChild(cell);
+    });
+    o.appendChild(grid);
+    requestAnimationFrame(function () { cells.forEach(function (c) { c.clone.style.transform = "scale(" + c.clone.parentElement.clientWidth / M.width + ")"; }); });
   }
   function showCheck() {
     var o = openOverlay("Check"), r = M.check();

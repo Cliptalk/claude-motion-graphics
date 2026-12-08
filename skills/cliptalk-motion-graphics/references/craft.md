@@ -17,7 +17,8 @@ S = the stage's short side (1080 for 16:9, 9:16 and 1:1). Sizes below assume S =
 | Hero word / slam | 160–320 px | One to three words. Tight tracking (−2% to −5%). |
 | Headline | 84–160 px | 2–6 words a line, at most two lines. |
 | Supporting line | 44–64 px | One line. Not a paragraph. |
-| Labels, HUD, footers | 18–28 px | Decoration only. Mark them `data-qa-small` so Check knows they're meant to be small. |
+| Kickers that carry copy ("IN THE CHAT →") | 40–48 px | Mono or small caps above a headline. These are read, so keep them at full size. |
+| HUD, timecodes, footers | 15–24 px | Decoration. Mark the container `data-qa-ignore`; a small label that must still be read gets `data-qa-small` (qa.md). |
 
 - **Two families at most**, plus a mono for HUD labels when the style uses one. Pair a display face with a plain sans, or a grotesk with a serif italic for one hero word.
 - **Google Fonts that match common style words:**

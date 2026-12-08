@@ -27,6 +27,7 @@ Everything lives in **one HTML file** built from `assets/template.html`. It hold
 | Beat sheets for reels, explainers, vertical, data, app demos | `references/formats.md` |
 | Checking the work | `references/qa.md` |
 | Music, voiceover, sound effects, footage | `references/audio.md` |
+| A finished 15 s reel to learn from (viewfinder-hud, passes the check) | `assets/example-launch-reel.html` |
 
 ## The work loop
 

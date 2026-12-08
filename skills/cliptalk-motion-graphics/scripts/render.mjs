@@ -48,7 +48,7 @@ function ffmpegBin() {
 async function launch() {
   const chromePath = opt("chrome");
   const tries = chromePath ? [{ executablePath: chromePath }] : [{}, { channel: "chrome" }, { channel: "msedge" }];
-  for (const o of tries) { try { return await pw.chromium.launch({ headless: true, ...o }); } catch {} }
+  for (const o of tries) { try { const b = await pw.chromium.launch({ headless: true, ...o }); console.error(`[render] browser: ${o.channel || o.executablePath || "playwright chromium"} ${b.version()}`); return b; } catch {} }
   console.error("No browser to render with. Run `npx playwright install chromium`, or pass --chrome /path/to/chrome.");
   process.exit(69);
 }
@@ -105,9 +105,11 @@ const voice = opt("voice"), music = opt("music"), mv = Number(opt("music-volume"
 const ffArgs = ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-i", "-"];
 if (voice) ffArgs.push("-ss", String(from), "-i", voice);
 if (music) ffArgs.push("-ss", String(from), "-i", music);
-if (voice && music) ffArgs.push("-filter_complex", `[2:a]volume=${mv}[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]`, "-map", "0:v", "-map", "[a]");
-else if (music) ffArgs.push("-filter_complex", `[1:a]volume=${mv},afade=t=out:st=${Math.max(0, to - from - 1)}:d=1[a]`, "-map", "0:v", "-map", "[a]");
-else if (voice) ffArgs.push("-map", "0:v", "-map", "1:a");
+// Audio always spans the whole video (padded with silence, trimmed by -t) and fades out at the end.
+const len = to - from, fadeAt = Math.max(0, len - 1).toFixed(3);
+if (voice && music) ffArgs.push("-filter_complex", `[1:a]apad[v];[2:a]volume=${mv}[m];[v][m]amix=inputs=2:duration=longest:normalize=0,afade=t=out:st=${fadeAt}:d=1[a]`, "-map", "0:v", "-map", "[a]");
+else if (music) ffArgs.push("-filter_complex", `[1:a]volume=${mv},apad,afade=t=out:st=${fadeAt}:d=1[a]`, "-map", "0:v", "-map", "[a]");
+else if (voice) ffArgs.push("-filter_complex", `[1:a]apad,afade=t=out:st=${fadeAt}:d=1[a]`, "-map", "0:v", "-map", "[a]");
 ffArgs.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", flag("draft") ? "26" : "16", "-preset", flag("draft") ? "veryfast" : "medium",
   "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2");
 if (voice || music) ffArgs.push("-c:a", "aac", "-b:a", "192k");

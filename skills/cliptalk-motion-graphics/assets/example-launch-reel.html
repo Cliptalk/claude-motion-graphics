@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example: 15 s launch reel in the viewfinder-hud style</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@500;700&display=block" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js"></script>
+<style>
+  /* Viewfinder HUD tokens. 120 BPM: a beat is 0.5 s, cuts land on i * 0.5. */
+  :root {
+    --black: #111113; --cream: #F2EEE6; --vermilion: #F04A35; --blue: #2B35F0; --lime: #E4FF3A;
+    --display: "Archivo", "Arial Black", sans-serif;
+    --serif: "Instrument Serif", Georgia, serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  #stage { background: var(--black); color: var(--cream); font-family: var(--display); }
+  /* .scene, not "#stage .scene": the in-chat Sheet clones the stage without its id. Each scene owns its ground. */
+  .scene { position: absolute; inset: 0; overflow: hidden; background: var(--black); }
+  .slam { font: 900 230px/0.9 var(--display); font-stretch: 125%; letter-spacing: -0.01em; text-transform: uppercase; white-space: nowrap; }
+  .word { font: 900 330px/0.9 var(--display); font-stretch: 100%; letter-spacing: -0.02em; text-transform: uppercase; white-space: nowrap; }
+  .kick { font: 500 44px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .kick.arrow::after { content: "  \2192"; }
+  .micro { font: 500 15px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+  .mask { overflow: hidden; display: inline-block; vertical-align: top; }
+  .mask > span { display: inline-block; }
+  .dot { display: inline-block; border-radius: 50%; background: var(--vermilion); }
+
+  /* 1 hook */
+  #s-hook .l { position: absolute; left: 144px; transform-origin: 0 50%; }
+  #s-hook .l1 { top: 250px; } #s-hook .l2 { top: 470px; }
+  #s-hook .sub { position: absolute; left: 150px; top: 748px; }
+  #s-hook .sq { display: inline-block; width: 26px; height: 26px; background: var(--vermilion); margin-right: 26px; vertical-align: 4px; }
+
+  /* 2 name */
+  #s-name { background: var(--vermilion); color: var(--black); }
+  #s-name .rule { position: absolute; left: 196px; right: 196px; top: 318px; height: 3px; background: var(--black); transform-origin: 0 50%; }
+  #s-name .slam { position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; top: 402px; font-size: 240px; }
+  #s-name .slam span { transform-origin: 50% 50%; }
+  #s-name .row { position: absolute; left: 196px; right: 196px; top: 704px; display: flex; justify-content: space-between; align-items: center; }
+  #s-name .pill { background: var(--black); color: var(--vermilion); padding: 14px 30px 12px; border-radius: 999px; }
+
+  /* 3 styles */
+  #s-styles { background: var(--blue); }
+  #s-styles .hair { position: absolute; background: rgba(242,238,230,.35); }
+  #s-styles .hx { left: 260px; right: 260px; top: 539px; height: 2px; transform-origin: 50% 50%; }
+  #s-styles .hy { top: 110px; bottom: 110px; left: 959px; width: 2px; transform-origin: 50% 50%; }
+  #s-styles .core { position: absolute; left: 740px; top: 320px; width: 440px; height: 440px; border-radius: 50%; background: var(--cream); }
+  #s-styles .halo { position: absolute; left: 718px; top: 298px; width: 484px; height: 484px; border-radius: 50%; border: 4px solid var(--vermilion); box-sizing: border-box; }
+  #s-styles .ring { position: absolute; left: 960px; top: 540px; width: 0; height: 0; }
+  #s-styles .sat { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--cream); }
+  #s-styles .num { position: absolute; left: 740px; width: 440px; top: 372px; text-align: center; font: 900 220px/0.9 var(--display); font-stretch: 100%; color: var(--blue); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+  #s-styles .lab { position: absolute; left: 740px; width: 440px; top: 594px; text-align: center; font: 900 52px/1 var(--display); font-stretch: 125%; color: var(--blue); letter-spacing: .02em; }
+  #s-styles .ann { position: absolute; color: var(--cream); opacity: .85; }
+
+  /* 4 source */
+  #s-source canvas { position: absolute; inset: 0; }
+  #s-source .blk { position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; text-align: center; }
+  #s-source .k { top: 290px; }
+  #s-source .m1 { top: 358px; font-size: 190px; } #s-source .m2 { top: 531px; font-size: 190px; }
+  #s-source .k2 { top: 740px; }
+  #s-source .slam { transform-origin: 50% 50%; }
+
+  /* 5 player */
+  #s-player .k { position: absolute; left: 150px; top: 140px; }
+  #s-player .word { position: absolute; left: 136px; top: 214px; }
+  #s-player .word .dot { width: 76px; height: 76px; margin-left: 14px; vertical-align: 0; }
+  #s-player .win { position: absolute; left: 150px; top: 640px; width: 1620px; }
+  #s-player .tab { display: inline-block; font: 500 30px/1 var(--mono); color: var(--cream); background: #26262b; border: 2px solid #3a3a40; border-bottom: 0; border-radius: 14px 14px 0 0; padding: 16px 26px 14px; letter-spacing: .02em; }
+  #s-player .tab i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--vermilion); margin-right: 16px; vertical-align: 2px; }
+  #s-player .bar { height: 140px; background: #18181b; border: 2px solid #3a3a40; border-radius: 0 18px 18px 18px; display: flex; align-items: center; gap: 22px; padding: 0 30px; box-sizing: border-box; font: 600 29px system-ui, -apple-system, sans-serif; color: #ccc; }
+  #s-player .btn { background: #26262b; color: #eee; border: 2px solid #3a3a40; border-radius: 16px; padding: 12px 24px; white-space: nowrap; }
+  #s-player .time { min-width: 220px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #s-player .track { position: relative; flex: 1; height: 60px; }
+  #s-player .rail { position: absolute; left: 0; right: 0; top: 34px; height: 10px; border-radius: 5px; background: #3a3a40; }
+  #s-player .fill { position: absolute; left: 0; top: 34px; height: 10px; border-radius: 5px; background: #e8e8e8; width: 0; }
+  #s-player .thumb { position: absolute; top: 25px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: #e8e8e8; }
+  #s-player .tick { position: absolute; top: 0; width: 4px; height: 18px; background: #f0a030; }
+  #s-player .cursor { position: absolute; left: 0; top: 0; width: 46px; height: 60px; transform-origin: 6px 4px; }
+
+  /* 6 check */
+  #s-check { background: var(--cream); color: var(--black); }
+  #s-check .l { position: absolute; left: 144px; transform-origin: 0 50%; font-size: 160px; }
+  #s-check .l1 { top: 206px; } #s-check .l2 { top: 358px; }
+  #s-check .sub { position: absolute; left: 150px; top: 552px; }
+  #s-check .bars { position: absolute; left: 1120px; top: 300px; width: 656px; height: 640px; }
+  #s-check .b { position: absolute; bottom: 0; width: 34px; background: var(--blue); }
+  #s-check .tk { position: absolute; width: 34px; height: 34px; }
+  #s-check .scan { position: absolute; top: -20px; bottom: -12px; width: 4px; margin-left: -2px; background: var(--vermilion); }
+  #s-check .base { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--black); opacity: .5; }
+
+  /* 7 render */
+  #s-render { background: var(--lime); color: var(--black); }
+  #s-render .track { position: absolute; left: 144px; right: 144px; top: 500px; height: 72px; border: 3px solid var(--black); box-sizing: border-box; }
+  #s-render .fill { position: absolute; left: 6px; top: 6px; bottom: 6px; right: 6px; background: var(--black); transform-origin: 0 50%; }
+  #s-render .cnt { position: absolute; left: 144px; top: 418px; font: 700 48px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+  #s-render .out { position: absolute; right: 144px; top: 418px; font: 700 48px/1 var(--mono); letter-spacing: .06em; }
+  #s-render .out::before { content: "\2192  "; }
+
+  /* 8 export */
+  #s-export .k { position: absolute; left: 330px; top: 250px; }
+  #s-export .word { position: absolute; left: 316px; top: 330px; font-size: 380px; }
+  #s-export .word .dot { width: 86px; height: 86px; margin-left: 16px; vertical-align: 0; }
+  #s-export svg { position: absolute; left: 0; top: 0; }
+
+  /* 9 end */
+  #s-end { background: var(--vermilion); color: var(--black); }
+  #s-end .mark { position: absolute; left: 280px; top: 312px; width: 200px; height: 200px; }
+  #s-end .slam { position: absolute; left: 518px; top: 336px; font-size: 176px; }
+  #s-end .slam span { transform-origin: 50% 50%; }
+  #s-end .serif { position: absolute; left: 528px; top: 512px; font: italic 400 80px/1.1 var(--serif); letter-spacing: -0.01em; white-space: nowrap; }
+  #s-end .rule { position: absolute; left: 280px; right: 280px; top: 654px; height: 3px; background: var(--black); transform-origin: 0 50%; }
+  #s-end .row { position: absolute; left: 280px; right: 280px; top: 690px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+  #s-end .free { font: 700 30px/1 var(--mono); letter-spacing: .14em; border: 3px solid var(--black); padding: 14px 18px 12px; }
+  #s-end .cmd { background: var(--black); color: var(--cream); font: 500 34px/1 var(--mono); padding: 20px 26px 18px; border-radius: 12px; white-space: nowrap; }
+  #s-end .cmd b { color: var(--vermilion); font-weight: 500; }
+  #s-end .caret { display: inline-block; width: 16px; height: 30px; background: var(--cream); vertical-align: -4px; margin-left: 8px; }
+  #s-end .url { font: 700 38px/1 var(--mono); letter-spacing: .02em; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- 1 HOOK: black -->
+  <div class="scene" id="s-hook">
+    <div class="slam l l1">Motion</div>
+    <div class="slam l l2">Graphics</div>
+    <div class="kick sub"><span class="sq"></span><span class="mask"><span>For Claude</span></span></div>
+  </div>
+
+  <!-- 2 IDENTITY: vermilion -->
+  <div class="scene" id="s-name">
+    <div class="rule"></div>
+    <div class="slam">Cliptalk</div>
+    <div class="row">
+      <span class="kick mask"><span>Motion graphics skill</span></span>
+      <span class="kick pill">Free</span>
+    </div>
+  </div>
+
+  <!-- 3 STYLES: blue, a dot becomes 64 -->
+  <div class="scene" id="s-styles">
+    <div class="hair hx"></div><div class="hair hy"></div>
+    <div class="halo"></div>
+    <div class="core"></div>
+    <div class="ring"></div>
+    <div class="num">64</div>
+    <div class="lab">STYLES</div>
+    <div class="micro ann" data-qa-ignore style="left:300px;top:512px">Morph · dot → circle</div>
+    <div class="micro ann" data-qa-ignore style="left:300px;top:556px">n = 64 · seed 11</div>
+    <div class="micro ann" data-qa-ignore id="rot" style="right:300px;top:512px;text-align:right">rot 000.0°</div>
+    <div class="micro ann" data-qa-ignore style="right:300px;top:556px;text-align:right">spring k=1.8</div>
+    <div class="micro ann" data-qa-ignore style="left:972px;top:122px">0°</div>
+  </div>
+
+  <!-- 4 SOURCE: black, truchet field -->
+  <div class="scene" id="s-source">
+    <canvas id="truchet" width="1920" height="1080"></canvas>
+    <div class="blk kick k">Taken from the</div>
+    <div class="blk slam m1">Most</div>
+    <div class="blk slam m2">Viral</div>
+    <div class="blk kick k2">Claude-made motion graphics</div>
+  </div>
+
+  <!-- 5 PLAYER: black, one word + the real player bar -->
+  <div class="scene" id="s-player">
+    <div class="kick arrow k">In the Claude chat</div>
+    <div class="word"><span class="w">Scrub</span><span class="dot"></span></div>
+    <div class="win">
+      <div class="tab"><i></i>launch.html</div>
+      <div class="bar">
+        <span class="btn">▶</span>
+        <span class="time">0:06.3 / 0:15.0</span>
+        <div class="track"><div class="rail"></div><div class="fill"></div><div class="thumb"></div></div>
+        <span class="btn">Sheet</span><span class="btn">Check</span><span class="btn">Loop ✓</span>
+      </div>
+    </div>
+    <svg class="cursor" viewBox="0 0 46 60"><path d="M4 2 L4 48 L15 37 L23 56 L31 52 L23 34 L39 34 Z" fill="#F2EEE6" stroke="#111113" stroke-width="3" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- 6 CHECK: cream, bars = the 15 seconds, scanned -->
+  <div class="scene" id="s-check">
+    <div class="slam l l1">Checks</div>
+    <div class="slam l l2">Itself</div>
+    <div class="kick sub">Frame by frame</div>
+    <div class="bars"><div class="base"></div><div class="scan"></div></div>
+  </div>
+
+  <!-- 7 RENDER: lime breath -->
+  <div class="scene" id="s-render">
+    <div class="cnt">000/450</div>
+    <div class="out">MP4</div>
+    <div class="track"><div class="fill"></div></div>
+  </div>
+
+  <!-- 8 EXPORT: black, one word -->
+  <div class="scene" id="s-export">
+    <svg width="1920" height="1080" viewBox="0 0 1920 1080"><path id="diag" d="M180 940 L1200 640" pathLength="1" stroke="#F2EEE6" stroke-opacity=".45" stroke-width="2" fill="none"/></svg>
+    <div class="kick arrow k">In Claude Code</div>
+    <div class="word"><span class="w">MP4</span><span class="dot"></span></div>
+  </div>
+
+  <!-- 9 END: vermilion -->
+  <div class="scene" id="s-end">
+    <svg class="mark" viewBox="38 38 124 124"><polygon points="100,55.2 57.6,128.25 142.4,128.25" fill="#111113" stroke="#111113" stroke-width="26" stroke-linejoin="round"/></svg>
+    <div class="slam">Cliptalk</div>
+    <div class="serif"><span class="mask"><span>free motion graphics skill for Claude</span></span></div>
+    <div class="rule"></div>
+    <div class="row">
+      <span class="cmd"><b>$</b> npx skills add cliptalk/claude-motion-graphics<span class="caret"></span></span>
+      <span class="url">cliptalk.pro</span>
+    </div>
+  </div>
+
+  <!-- THE VIEWFINDER HUD: on every slide, never moves -->
+  <div id="hud" data-qa-ignore style="position:absolute;inset:0;color:var(--cream);pointer-events:none;font:500 15px var(--mono);letter-spacing:.14em;text-transform:uppercase;z-index:5">
+    <i style="position:absolute;left:48px;top:48px;width:28px;height:28px;border-left:2px solid;border-top:2px solid"></i>
+    <i style="position:absolute;right:48px;top:48px;width:28px;height:28px;border-right:2px solid;border-top:2px solid"></i>
+    <i style="position:absolute;left:48px;bottom:48px;width:28px;height:28px;border-left:2px solid;border-bottom:2px solid"></i>
+    <i style="position:absolute;right:48px;bottom:48px;width:28px;height:28px;border-right:2px solid;border-bottom:2px solid"></i>
+    <span style="position:absolute;left:96px;top:58px"><b style="font-weight:700">CLIPTALK</b>&nbsp;&nbsp;&nbsp;<span style="opacity:.7">MOTION GRAPHICS — 2026</span></span>
+    <span id="hud-scene" style="position:absolute;right:96px;top:58px">01 — HOOK</span>
+    <span id="hud-tc" style="position:absolute;left:96px;bottom:58px">00:00:00:00 · 30 FPS</span>
+    <span id="hud-bpm" style="position:absolute;right:96px;bottom:58px">120 BPM ■□□□ BAR 1/8</span>
+    <i id="hud-line" style="position:absolute;left:96px;right:96px;bottom:86px;height:1px;background:currentColor;opacity:.35;transform-origin:0 50%"></i>
+  </div>
+</div>
+
+<script id="motion-runtime">
+(function () {
+  "use strict";
+  var qs = new URLSearchParams(location.search);
+  var RENDER = qs.has("render") || window.__MOTION_RENDER === true;
+  var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+  var M = {
+    version: "1.0.0",
+    width: 1920, height: 1080, fps: 30, duration: 10,
+    audio: null, safe: 0.05, render: RENDER,
+    tl: null, t: 0, _frames: [], _beats: null, _readyResolve: null,
+  };
+  M.ready = new Promise(function (r) { M._readyResolve = r; });
+
+  /** Stage size, frame rate, length in seconds, optional soundtrack url (preview only; render.mjs muxes it). */
+  M.setup = function (o) { Object.assign(M, o || {}); layoutStage(); return M; };
+  /** The ONE paused GSAP timeline every animation lives on. Labels on it are the beats. */
+  M.timeline = function (opts) {
+    M.tl = gsap.timeline(Object.assign({ paused: true, defaults: { ease: "expo.out", duration: 0.6 } }, opts || {}));
+    return M.tl;
+  };
+  /** fn(t) runs after every seek: counters, canvas drawing, anything computed from time. */
+  M.onFrame = function (fn) { M._frames.push(fn); return M; };
+  /** Explicit beats [{t, label}] instead of the timeline's labels. */
+  M.beats = function (list) {
+    if (list) { M._beats = list.slice().sort(function (a, b) { return a.t - b.t; }); return M; }
+    if (M._beats) return M._beats;
+    if (!M.tl) return [];
+    var l = M.tl.labels;
+    return Object.keys(l).map(function (k) { return { t: l[k], label: k }; }).sort(function (a, b) { return a.t - b.t; });
+  };
+  /** Seeded random: same numbers on every load and every frame. */
+  M.random = function (seed) {
+    var s = (seed >>> 0) || 1;
+    return function () { s |= 0; s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  };
+  /** Wrap an element's text in spans (chars or words) for staggers. Returns the spans. */
+  M.split = function (el, by) {
+    if (typeof el === "string") el = document.querySelector(el);
+    var text = el.textContent; el.textContent = "";
+    var parts = by === "chars" ? Array.from(text) : text.split(/(\s+)/);
+    var out = [];
+    parts.forEach(function (p) {
+      if (/^\s+$/.test(p)) { el.appendChild(document.createTextNode(p)); return; }
+      var s = document.createElement("span"); s.textContent = p; s.style.display = "inline-block";
+      if (p === " ") s.style.whiteSpace = "pre";
+      el.appendChild(s); out.push(s);
+    });
+    return out;
+  };
+  /** Draw the frame at t seconds. Same call in preview, sheet, check and render. */
+  M.seek = function (t) {
+    t = clamp(t, 0, M.duration); M.t = t;
+    if (M.tl) M.tl.totalTime(Math.min(t, M.tl.totalDuration()), true);
+    for (var i = 0; i < M._frames.length; i++) M._frames[i](t);
+    return t;
+  };
+  /** seek() that also waits for <video data-start> elements to land on their frame. */
+  M.seekAsync = function (t) {
+    M.seek(t);
+    var vids = Array.prototype.slice.call(document.querySelectorAll("#stage video"));
+    return Promise.all(vids.map(function (v) {
+      var start = parseFloat(v.dataset.start || "0");
+      var target = clamp(t - start, 0, Math.max(0, (v.duration || 0) - 0.04));
+      if (Math.abs(v.currentTime - target) < 0.001) return null;
+      return new Promise(function (res) { v.addEventListener("seeked", res, { once: true }); v.currentTime = target; setTimeout(res, 2000); });
+    }));
+  };
+
+  // ── stage layout ──────────────────────────────────────────────────────────
+  var stage, ui = {}, playing = false, lastNow = 0, loop = true, audioEl = null;
+  function layoutStage() {
+    stage = stage || document.getElementById("stage");
+    if (!stage) return;
+    stage.style.position = "absolute";
+    stage.style.width = M.width + "px"; stage.style.height = M.height + "px";
+    stage.style.overflow = "hidden"; stage.style.transformOrigin = "0 0";
+    if (RENDER) { stage.style.left = "0px"; stage.style.top = "0px"; stage.style.transform = "none"; return; }
+    var barH = 64, vw = window.innerWidth, vh = window.innerHeight - barH;
+    var s = Math.min(vw / M.width, vh / M.height);
+    stage.style.left = Math.round((vw - M.width * s) / 2) + "px";
+    stage.style.top = Math.round((vh - M.height * s) / 2) + "px";
+    stage.style.transform = "scale(" + s + ")";
+    M._scale = s;
+  }
+  M._scale = 1;
+
+  // ── QA: the frame-by-frame check (no shell needed) ───────────────────────
+  // A "unit" is one line or block of text as a viewer reads it: split word and
+  // letter spans, and inline marks like a colored period, belong to their block.
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function isInline(el) { var d = getComputedStyle(el).display; return d === "inline" || d === "inline-block" || d === "contents"; }
+  // The text units on screen at this frame, el → its text nodes (collected per
+  // frame: counters and typed text replace their nodes, and some start empty).
+  function textUnits() {
+    var map = new Map();
+    var w = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    for (var n = w.nextNode(); n; n = w.nextNode()) {
+      var el = n.parentElement;
+      if (!n.textContent.trim() || !el || el.closest("[data-qa-ignore]") || /^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
+      if (el.namespaceURI === SVGNS) { el = el.closest("text") || el; }
+      else while (el.parentElement && el.parentElement !== stage && isInline(el)) el = el.parentElement;
+      if (!map.has(el)) map.set(el, []);
+      map.get(el).push(n);
+    }
+    return map;
+  }
+  function effOpacity(el) {
+    var o = 1;
+    for (var e = el; e && e !== document.body; e = e.parentElement) {
+      var cs = getComputedStyle(e);
+      if (cs.display === "none" || cs.visibility === "hidden") return 0;
+      o *= parseFloat(cs.opacity);
+      if (o < 0.05) return o;
+    }
+    return o;
+  }
+  function toStage(r) { var sr = stage.getBoundingClientRect(), s = M._scale || 1; return { x: (r.left - sr.left) / s, y: (r.top - sr.top) / s, w: r.width / s, h: r.height / s }; }
+  function inter(a, b) {
+    var x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;
+    return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null;
+  }
+  function area(r) { return r ? r.w * r.h : 0; }
+  // The box an element's clip-path keeps (inset, circle, ellipse, polygon: by its bounding box).
+  function clipPathBox(e, box) {
+    var cp = getComputedStyle(e).clipPath;
+    if (!cp || cp === "none") return null;
+    var s = e.offsetWidth ? box.w / e.offsetWidth : 1;
+    var len = function (v, ref) { v = String(v).trim(); return v.slice(-1) === "%" ? parseFloat(v) / 100 * ref : (parseFloat(v) || 0) * s; };
+    var m = cp.match(/^inset\(([^)]*)\)/);
+    if (m) {
+      var p = m[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+      var top = p[0], right = p[1] || top, bottom = p[2] || top, left = p[3] || right;
+      var t = len(top, box.h), r = len(right, box.w), b = len(bottom, box.h), l = len(left, box.w);
+      return { x: box.x + l, y: box.y + t, w: Math.max(0, box.w - l - r), h: Math.max(0, box.h - t - b) };
+    }
+    m = cp.match(/^(circle|ellipse)\(([^)]*)\)/);
+    if (m) {
+      var parts = m[2].split(" at "), radii = (parts[0] || "50%").trim().split(/\s+/), at = (parts[1] || "50% 50%").trim().split(/\s+/);
+      var diag = Math.sqrt(box.w * box.w + box.h * box.h) / Math.SQRT2;
+      var rx = m[1] === "circle" ? len(radii[0], diag) : len(radii[0], box.w), ry = m[1] === "circle" ? rx : len(radii[1] || radii[0], box.h);
+      var cx = box.x + len(at[0], box.w), cy = box.y + len(at[1] || "50%", box.h);
+      return { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry };
+    }
+    m = cp.match(/^polygon\(([^)]*)\)/);
+    if (m) {
+      var xs = [], ys = [];
+      m[1].split(",").forEach(function (pt) { var c = pt.trim().split(/\s+/); if (c.length >= 2) { xs.push(len(c[c.length - 2], box.w)); ys.push(len(c[c.length - 1], box.h)); } });
+      if (xs.length) return { x: box.x + Math.min.apply(null, xs), y: box.y + Math.min.apply(null, ys), w: Math.max.apply(null, xs) - Math.min.apply(null, xs), h: Math.max.apply(null, ys) - Math.min.apply(null, ys) };
+    }
+    return null;
+  }
+  // What the ancestors between el and the stage let through: overflow boxes and clip-paths.
+  function clipOf(el) {
+    var c = { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
+    for (var e = el; e && e !== stage; e = e.parentElement) {
+      var cs = getComputedStyle(e), box = null;
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { box = toStage(e.getBoundingClientRect()); c = inter(c, box) || { x: 0, y: 0, w: 0, h: 0 }; }
+      var cpb = clipPathBox(e, box || toStage(e.getBoundingClientRect()));
+      if (cpb) c = inter(c, cpb) || { x: 0, y: 0, w: 0, h: 0 };
+    }
+    return c;
+  }
+  // One unit at the current frame: the glyph boxes a viewer can actually see.
+  function measure(u) {
+    var full = 0, opaque = 0, kept = 0, inStage = 0, box = null, minFs = Infinity, W = M.width, H = M.height, stageBox = { x: 0, y: 0, w: W, h: H };
+    u.nodes.forEach(function (n) {
+      var parent = n.parentElement, op = effOpacity(parent), rects;
+      if (parent.namespaceURI === SVGNS) rects = [parent.getBoundingClientRect()];
+      else { var rg = document.createRange(); rg.selectNodeContents(n); rects = Array.prototype.slice.call(rg.getClientRects()); }
+      var clip = clipOf(parent);
+      rects.forEach(function (rr) {
+        // The glyph core: a text line box is taller than its letters (line-height,
+        // ascent/descent), and line masks clip exactly that slack.
+        var r0 = toStage(rr); if (r0.w < 0.5 || r0.h < 0.5) return;
+        var r = { x: r0.x, y: r0.y + r0.h * 0.2, w: r0.w, h: r0.h * 0.6 };
+        var a = area(r); full += a;
+        if (op < 0.5) return;
+        opaque += a;
+        var k = inter(r, clip); kept += area(k);
+        var vis = k && inter(k, stageBox); inStage += area(vis);
+        if (vis) box = box ? { x: Math.min(box.x, vis.x), y: Math.min(box.y, vis.y), w: Math.max(box.x + box.w, vis.x + vis.w) - Math.min(box.x, vis.x), h: Math.max(box.y + box.h, vis.y + vis.h) - Math.min(box.y, vis.y) } : vis;
+      });
+      if (op >= 0.5 && parent.namespaceURI !== SVGNS && rects.length) {
+        var sc = parent.offsetHeight ? (parent.getBoundingClientRect().height / (M._scale || 1)) / parent.offsetHeight : 1;
+        minFs = Math.min(minFs, parseFloat(getComputedStyle(parent).fontSize) * sc);
+      }
+    });
+    return { on: full > 0 && inStage / full >= 0.6, opaque: opaque, keptFrac: opaque ? kept / opaque : 1, stageFrac: kept ? inStage / kept : 1, box: box, fs: minFs };
+  }
+  var uids = new WeakMap(), nextUid = 0;
+  function uid(el) { if (!uids.has(el)) uids.set(el, "u" + nextUid++); return uids.get(el); }
+  function label(el) { var t = (el.textContent || "").trim().replace(/\s+/g, " "); return t.length > 40 ? t.slice(0, 37) + "..." : t; }
+  // Words a viewer reads: tokens with a letter or digit (not "·", "→" or "$").
+  function words(el) { return (el.textContent || "").trim().split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length; }
+  function signature() {
+    var s = "";
+    stage.querySelectorAll("*").forEach(function (el) { s += (el.getAttribute("style") || "") + "|"; if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) s += el.textContent; });
+    stage.querySelectorAll("canvas").forEach(function (c) { try { s += c.toDataURL("image/jpeg", 0.1).length; } catch (e) {} });
+    return s;
+  }
+
+  /** Sample the whole timeline and report what a viewer would trip on. */
+  M.check = function (opts) {
+    opts = opts || {};
+    var step = opts.step || 0.1, keep = M.t, issues = [], W = M.width, H = M.height, short = Math.min(W, H);
+    var mx = W * M.safe, my = H * M.safe, minPx = short * 0.026, copyPx = short * 0.037;
+    var known = new Map(), win = new Map(), seen = new Set(), streak = {}, last = new Map(), lastSig = null, sameSince = 0;
+    function add(sev, rule, t, el, msg) {
+      var key = rule + "|" + (el ? uid(el) : "") + (rule === "dead-stretch" ? Math.round(t) : "");
+      if (seen.has(key)) return; seen.add(key);
+      issues.push({ severity: sev, rule: rule, t: Math.round(t * 100) / 100, text: el ? label(el) : "", message: msg });
+    }
+    function run(key, cond, need) { streak[key] = cond ? (streak[key] || 0) + step : 0; return streak[key] >= need - 1e-6; }
+    if (typeof gsap !== "undefined") {
+      var stray = gsap.globalTimeline.getChildren(false, true, true).filter(function (c) { return c !== M.tl && c.duration() > 0; });
+      if (stray.length) add("P0", "stray-tweens", 0, null, stray.length + " animation(s) are not on Motion.timeline(): they run on the clock, so they will not render. Put every tween on the one timeline.");
+    }
+    if (document.getAnimations && document.getAnimations().length) add("P0", "css-animation", 0, null, "CSS animations or transitions are running. They do not follow seek(): drive that motion from the timeline instead.");
+    if (!M.tl) add("P0", "no-timeline", 0, null, "No Motion.timeline() was created.");
+    else {
+      var end = M.tl.totalDuration();
+      if (end > M.duration + 0.05) add("P0", "cut-off", M.duration, null, "The timeline runs " + end.toFixed(2) + "s but the video is " + M.duration + "s: the end is cut. Raise duration or tighten beats.");
+      if (end < M.duration - 1.5) add("P1", "dead-ending", end, null, "Nothing on the timeline moves after " + end.toFixed(2) + "s of a " + M.duration + "s video. End on the last beat plus a ~1s hold.");
+      var b = M.beats();
+      if (b.length < 2) add("P2", "no-beats", 0, null, "Label the beats on the timeline (tl.addLabel) so the sheet and check can find them.");
+      for (var i = 1; i < b.length; i++) if (b[i].t - b[i - 1].t > 4) add("P2", "slow-beat", b[i - 1].t, null, "Beat '" + b[i - 1].label + "' holds " + (b[i].t - b[i - 1].t).toFixed(1) + "s before the next. Reels want a new beat every 1-3s.");
+    }
+    var steps = Math.round(M.duration / step);
+    for (var k = 0; k <= steps; k++) {
+      var t = Math.min(M.duration, Math.round(k * step * 1000) / 1000);
+      M.seek(t);
+      var vis = [], cur = textUnits();
+      cur.forEach(function (nodes, el) { if (!known.has(el)) known.set(el, true); });
+      known.forEach(function (_, el) {
+        var id = uid(el), m = measure({ el: el, nodes: cur.get(el) || [] });
+        var w = win.get(el) || { start: null, spans: [] };
+        if (m.on && w.start === null) w.start = t;
+        if (!m.on && w.start !== null) { w.spans.push([w.start, t]); w.start = null; }
+        win.set(el, w);
+        var prev = last.get(el); last.set(el, m);
+        var settled = prev && Math.abs(prev.keptFrac - m.keptFrac) < 0.01;
+        if (run(id + "|crop", m.opaque > 0 && m.keptFrac > 0.02 && m.keptFrac < 0.97 && settled, 0.5)) add("P1", "text-cropped", t, el, "About " + Math.round((1 - m.keptFrac) * 100) + "% of the text is hidden by a mask or an overflow box and stays that way. Widen the box or finish the reveal.");
+        if (!m.on || !m.box) { run(id + "|clip", false, 1); run(id + "|out", false, 1); run(id + "|small", false, 1); return; }
+        vis.push({ el: el, b: m.box });
+        var bx = m.box;
+        if (run(id + "|clip", m.stageFrac < 0.98, 0.3)) add("P0", "clipped", t, el, "Text runs off the frame.");
+        else if (run(id + "|out", bx.x < mx - 2 || bx.y < my - 2 || bx.x + bx.w > W - mx + 2 || bx.y + bx.h > H - my + 2, 0.5) && !el.closest("[data-qa-edge]")) add("P1", "outside-safe-area", t, el, "Text sits in the outer " + Math.round(M.safe * 100) + "% of the frame, where players and phones crop it.");
+        if (m.fs < Infinity && !el.closest("[data-qa-small]")) {
+          if (run(id + "|small", m.fs < minPx, 0.3)) add("P1", "text-too-small", t, el, "Renders at " + Math.round(m.fs) + "px; under " + Math.round(minPx) + "px it is unreadable on a phone. Mark deliberate micro-labels data-qa-small.");
+          else if (m.fs < copyPx && words(el) >= 3) add("P2", "small-copy", t, el, "A " + words(el) + "-word line at " + Math.round(m.fs) + "px. Lines that carry copy read best at " + Math.round(short * 0.041) + "px or more.");
+        }
+      });
+      for (var a = 0; a < vis.length; a++) for (var c = a + 1; c < vis.length; c++) {
+        var A = vis[a], B = vis[c];
+        if (A.el.contains(B.el) || B.el.contains(A.el)) continue;
+        var ov = area(inter(A.b, B.b)), small = Math.min(area(A.b), area(B.b));
+        if (run(uid(A.el) + "~" + uid(B.el), ov > small * 0.2, 0.3)) add("P1", "text-overlap", t, A.el, "Overlaps \"" + label(B.el) + "\".");
+      }
+      if (Math.abs(t - 0.3) < step / 2 && vis.length === 0) add("P1", "slow-open", 0.3, null, "No words on screen by 0.3s. The first beat should read within ~8 frames, unless the open is a deliberate picture.");
+      var sig = signature();
+      if (sig !== lastSig) { lastSig = sig; sameSince = t; }
+      else if (t - sameSince > 2.5 && t < M.duration - 1.5) add("P2", "dead-stretch", sameSince, null, "Nothing moves from " + sameSince.toFixed(1) + "s for over 2.5s. Hold a landed title, but keep something alive (a drift, a counter, a cursor).");
+    }
+    win.forEach(function (w, el) {
+      if (w.start !== null) w.spans.push([w.start, Infinity]);
+      w.spans.forEach(function (sp) {
+        var need = 0.5 + 0.3 * words(el), have = sp[1] - sp[0];
+        if (words(el) && sp[1] !== Infinity && have + 1e-6 < need && !el.closest("[data-qa-flash]")) add("P1", "too-fast-to-read", sp[0], el, "On screen " + have.toFixed(1) + "s; " + words(el) + " word(s) need " + need.toFixed(1) + "s (0.5s + 0.3s a word). Mark a deliberate flash data-qa-flash.");
+      });
+    });
+    M.seek(keep);
+    var order = { P0: 0, P1: 1, P2: 2 };
+    issues.sort(function (x, y) { return order[x.severity] - order[y.severity] || x.t - y.t; });
+    return { ok: !issues.some(function (i) { return i.severity !== "P2"; }), duration: M.duration, beats: M.beats(), texts: known.size, issues: issues };
+  };
+
+  // ── contact sheet: one still per beat, once it has landed ────────────────
+  M.sheetTimes = function () {
+    var b = M.beats(), times = [];
+    if (b.length >= 2) {
+      b.forEach(function (x, i) {
+        var next = i + 1 < b.length ? b[i + 1].t : M.duration, span = next - x.t;
+        times.push({ t: Math.max(x.t, Math.min(M.duration - 0.05, i + 1 < b.length ? x.t + Math.min(span * 0.7, span - 0.15) : M.duration - 0.2)), label: x.label });
+      });
+    } else {
+      for (var i = 0; i < 12; i++) times.push({ t: (M.duration * (i + 0.5)) / 12, label: "" });
+    }
+    return times;
+  };
+
+  // ── player UI (preview only) ─────────────────────────────────────────────
+  function fmt(t) { var m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
+  function css(el, o) { Object.assign(el.style, o); return el; }
+  function btn(txt, title, fn) { var b = document.createElement("button"); b.textContent = txt; b.title = title; b.onclick = fn; css(b, { background: "#26262b", color: "#eee", border: "1px solid #3a3a40", borderRadius: "8px", padding: "6px 12px", font: "600 13px system-ui", cursor: "pointer" }); return b; }
+  function buildUI() {
+    css(document.body, { margin: "0", background: "#0b0b0c", overflow: "hidden", height: "100vh" });
+    var bar = css(document.createElement("div"), { position: "fixed", left: "0", right: "0", bottom: "0", height: "64px", display: "flex", alignItems: "center", gap: "10px", padding: "0 14px", background: "#151518", borderTop: "1px solid #2a2a2e", boxSizing: "border-box", font: "13px system-ui", color: "#ccc", zIndex: 10 });
+    ui.play = btn("❚❚", "Play / pause (space)", function () { setPlaying(!playing); });
+    ui.time = css(document.createElement("span"), { minWidth: "92px", fontVariantNumeric: "tabular-nums" });
+    var track = css(document.createElement("div"), { position: "relative", flex: "1", height: "28px" });
+    ui.range = document.createElement("input"); ui.range.type = "range"; ui.range.min = 0; ui.range.max = M.duration; ui.range.step = 1 / M.fps;
+    css(ui.range, { position: "absolute", left: 0, right: 0, top: "6px", width: "100%", margin: 0, accentColor: "#e8e8e8" });
+    ui.range.oninput = function () { closeOverlay(); setPlaying(false); M.seek(parseFloat(ui.range.value)); sync(); };
+    track.appendChild(ui.range);
+    M.beats().forEach(function (b) {
+      var tick = css(document.createElement("div"), { position: "absolute", top: "0", width: "2px", height: "8px", background: "#f0a030", left: (b.t / M.duration * 100) + "%", cursor: "pointer" });
+      tick.title = b.label + " · " + fmt(b.t); tick.onclick = function () { setPlaying(false); M.seek(b.t); sync(); };
+      track.appendChild(tick);
+    });
+    ui.loop = btn("Loop ✓", "Loop playback", function () { loop = !loop; ui.loop.textContent = loop ? "Loop ✓" : "Loop"; });
+    bar.append(ui.play, ui.time, track, btn("Sheet", "Contact sheet: a still of every beat", showSheet), btn("Check", "Check every frame for problems a viewer would hit", showCheck), ui.loop);
+    document.body.appendChild(bar);
+    window.addEventListener("resize", layoutStage);
+    window.addEventListener("keydown", function (e) {
+      if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+      if (e.code === "ArrowRight" || e.code === "ArrowLeft") { setPlaying(false); M.seek(M.t + (e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 1 / M.fps)); sync(); }
+      if (e.code === "Escape") closeOverlay();
+    });
+  }
+  function sync() { ui.time.textContent = fmt(M.t) + " / " + fmt(M.duration); ui.range.value = M.t; ui.play.textContent = playing ? "❚❚" : "▶"; }
+  function setPlaying(p) {
+    playing = p; lastNow = performance.now();
+    if (audioEl) { try { audioEl.currentTime = M.t; if (p) audioEl.play().catch(function () {}); else audioEl.pause(); } catch (e) {} }
+    sync();
+  }
+  function tick(now) {
+    if (playing) {
+      var dt = (now - lastNow) / 1000; lastNow = now;
+      var t = M.t + dt;
+      if (t >= M.duration) { if (loop) { t = 0; if (audioEl) audioEl.currentTime = 0; } else { t = M.duration; setPlaying(false); } }
+      M.seek(t); sync();
+    }
+    requestAnimationFrame(tick);
+  }
+  var overlay = null;
+  function closeOverlay() { if (overlay) { overlay.remove(); overlay = null; } }
+  function openOverlay(title) {
+    closeOverlay(); setPlaying(false);
+    overlay = css(document.createElement("div"), { position: "fixed", inset: "0 0 64px 0", background: "rgba(8,8,10,0.96)", overflow: "auto", zIndex: 20, padding: "18px", boxSizing: "border-box", font: "13px system-ui", color: "#ddd" });
+    var head = css(document.createElement("div"), { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" });
+    head.innerHTML = "<strong style='font-size:15px'>" + title + "</strong>";
+    head.appendChild(btn("Close", "Close (Esc)", closeOverlay));
+    overlay.appendChild(head); document.body.appendChild(overlay);
+    return overlay;
+  }
+  function showSheet() {
+    var o = openOverlay("Contact sheet: one still per beat"), keep = M.t;
+    var grid = css(document.createElement("div"), { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "12px" });
+    // Clones keep their ids so #stage CSS still applies. They are built detached
+    // (onFrame code that looks elements up cannot reach them) and shown after the
+    // playhead is back, so later seeks never touch a still.
+    var cells = M.sheetTimes().map(function (f) {
+      M.seek(f.t);
+      var clone = stage.cloneNode(true);
+      var src = stage.querySelectorAll("canvas"), dst = clone.querySelectorAll("canvas");
+      for (var i = 0; i < src.length; i++) { try { dst[i].getContext("2d").drawImage(src[i], 0, 0); } catch (e) {} }
+      css(clone, { position: "absolute", left: "0", top: "0", transformOrigin: "0 0", pointerEvents: "none" });
+      return { f: f, clone: clone };
+    });
+    M.seek(keep);
+    cells.forEach(function (c) {
+      var cell = css(document.createElement("div"), { cursor: "pointer" });
+      var box = css(document.createElement("div"), { position: "relative", width: "100%", aspectRatio: M.width + " / " + M.height, overflow: "hidden", borderRadius: "6px", border: "1px solid #333" });
+      box.appendChild(c.clone); cell.appendChild(box);
+      var cap = css(document.createElement("div"), { marginTop: "4px", color: "#aaa" }); cap.textContent = fmt(c.f.t) + (c.f.label ? "  ·  " + c.f.label : "");
+      cell.appendChild(cap);
+      cell.onclick = function () { closeOverlay(); M.seek(c.f.t); sync(); };
+      grid.appendChild(cell);
+    });
+    o.appendChild(grid);
+    requestAnimationFrame(function () { cells.forEach(function (c) { c.clone.style.transform = "scale(" + c.clone.parentElement.clientWidth / M.width + ")"; }); });
+  }
+  function showCheck() {
+    var o = openOverlay("Check"), r = M.check();
+    var sum = css(document.createElement("p"), { margin: "0 0 10px" });
+    sum.textContent = r.issues.length ? r.issues.length + " issue(s). P0 breaks the video, P1 a viewer notices, P2 polish. Click one to jump there." : "No issues found in " + Math.round(M.duration * 10) + " sampled frames.";
+    o.appendChild(sum);
+    r.issues.forEach(function (i) {
+      var row = css(document.createElement("div"), { padding: "8px 10px", borderBottom: "1px solid #2a2a2e", cursor: "pointer" });
+      row.innerHTML = "<b style='color:" + (i.severity === "P0" ? "#ff6b5a" : i.severity === "P1" ? "#f0b040" : "#8ab") + "'>" + i.severity + "</b> " + fmt(i.t) + " · <code>" + i.rule + "</code> " + (i.text ? "“" + i.text.replace(/</g, "&lt;") + "” " : "") + "<span style='color:#999'>" + i.message.replace(/</g, "&lt;") + "</span>";
+      row.onclick = function () { closeOverlay(); M.seek(i.t); sync(); };
+      o.appendChild(row);
+    });
+    var copy = btn("Copy report for Claude", "Copy the issues as text to paste back into the chat", function () {
+      var txt = "Motion check: " + (r.issues.length ? r.issues.map(function (i) { return i.severity + " " + i.t + "s " + i.rule + (i.text ? " \"" + i.text + "\"" : "") + ": " + i.message; }).join("\n") : "no issues");
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { copy.textContent = "Copied"; }, function () { window.prompt("Copy this:", txt); });
+    });
+    css(copy, { marginTop: "14px" });
+    o.appendChild(copy);
+  }
+
+  function start() {
+    layoutStage();
+    if (!M.tl) console.warn("[motion] no Motion.timeline() yet");
+    M.seek(0);
+    var fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    var imgs = Array.prototype.slice.call(document.querySelectorAll("#stage img")).map(function (img) { return img.complete ? null : new Promise(function (r) { img.onload = img.onerror = r; }); });
+    Promise.all([fonts].concat(imgs)).then(function () {
+      M.seek(0);
+      if (RENDER) { css(document.body, { margin: "0", overflow: "hidden", background: "#000" }); M._readyResolve(true); return; }
+      buildUI();
+      if (M.audio) { audioEl = new Audio(M.audio); audioEl.preload = "auto"; }
+      if (qs.has("t")) { M.seek(parseFloat(qs.get("t"))); setPlaying(false); } else setPlaying(!qs.has("paused"));
+      sync(); M._readyResolve(true); requestAnimationFrame(tick);
+    });
+  }
+  window.Motion = M; window.__motion = M;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(start, 0); });
+  else setTimeout(start, 0);
+})();
+</script>
+
+<!-- THE TIMELINE: 120 BPM, every cut on a half-second beat. -->
+<script>
+  Motion.setup({ width: 1920, height: 1080, fps: 30, duration: 15 });
+  const INK = "#111113", CREAM = "#F2EEE6", VERM = "#F04A35";
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const io2 = gsap.parseEase("power2.inOut"), exio = gsap.parseEase("expo.inOut");
+  const $ = (s) => document.querySelector(s);
+
+  // ── build the generated pieces before the timeline ─────────────────────────
+  // 64 satellites on a ring (scene 3)
+  const ring = $("#s-styles .ring");
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2 - Math.PI / 2, s = document.createElement("i");
+    s.className = "sat"; s.style.left = (Math.cos(a) * 330).toFixed(1) + "px"; s.style.top = (Math.sin(a) * 330).toFixed(1) + "px";
+    ring.appendChild(s);
+  }
+  // 15 bars = the 15 seconds of this video, each scanned and ticked (scene 6)
+  const bars = $("#s-check .bars"), rb = Motion.random(5), BW = 656, BWID = 34, NB = 15, pitch = (BW - BWID) / (NB - 1);
+  const barX = [];
+  for (let i = 0; i < NB; i++) {
+    const h = Math.round(170 + rb() * 300), x = Math.round(i * pitch);
+    barX.push(x + BWID / 2);
+    const b = document.createElement("div"); b.className = "b"; b.style.left = x + "px"; b.style.height = h + "px"; bars.appendChild(b);
+    const k = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    k.setAttribute("viewBox", "0 0 34 34"); k.setAttribute("class", "tk");
+    k.style.left = x + "px"; k.style.top = (640 - h - 52) + "px";
+    k.innerHTML = '<path d="M6 18 L14 26 L29 8" fill="none" stroke="#111113" stroke-width="5" stroke-linecap="square"/>';
+    bars.appendChild(k);
+  }
+  // the player's beat ticks, at this video's own beat times (scene 5)
+  const BEATS = { hook: 0, name: 1.5, styles: 3.0, source: 4.5, player: 6.5, check: 8.5, render: 10.0, export: 11.0, end: 12.5 };
+  const track = $("#s-player .track");
+  Object.values(BEATS).forEach((t) => { const k = document.createElement("i"); k.className = "tick"; k.style.left = (t / 15 * 100) + "%"; track.appendChild(k); });
+  const nameChars = Motion.split("#s-name .slam", "chars");
+  const endChars = Motion.split("#s-end .slam", "chars");
+
+  // ── the one timeline: hard cuts on the beat ────────────────────────────────
+  gsap.set(".scene", { autoAlpha: 0 });
+  const tl = Motion.timeline();
+  const order = Object.keys(BEATS);
+  const hudInk = { hook: CREAM, name: INK, styles: CREAM, source: CREAM, player: CREAM, check: INK, render: INK, export: CREAM, end: INK };
+  order.forEach((k, i) => {
+    tl.addLabel(k, BEATS[k]);
+    if (i) tl.set("#s-" + order[i - 1], { autoAlpha: 0 }, k);
+    tl.set("#s-" + k, { autoAlpha: 1 }, k).set("#hud", { color: hudInk[k] }, k);
+  });
+
+  const smear = { scaleX: 1.45, filter: "blur(16px)", opacity: 0 }, sharp = { scaleX: 1, filter: "blur(0px)", opacity: 1, duration: 0.34, ease: "expo.out" };
+
+  // 1 HOOK — MOTION / GRAPHICS slam in with a sideways smear
+  tl.fromTo("#s-hook .l", smear, { ...sharp, stagger: 0.12 }, "hook")
+    .from("#s-hook .sq", { scale: 0, duration: 0.3, ease: "back.out(1.8)" }, "hook+=0.2")
+    .from("#s-hook .sub .mask > span", { yPercent: 105, duration: 0.45 }, "hook+=0.22");
+
+  // 2 IDENTITY — the rule draws, CLIPTALK smears in letter by letter
+  tl.from("#s-name .rule", { scaleX: 0, duration: 0.6 }, "name")
+    .fromTo(nameChars, { x: 90, scaleX: 1.8, filter: "blur(14px)", opacity: 0 }, { x: 0, scaleX: 1, filter: "blur(0px)", opacity: 1, duration: 0.4, ease: "expo.out", stagger: 0.03 }, "name")
+    .from("#s-name .row .mask > span", { yPercent: 105, duration: 0.3 }, "name")
+    .from("#s-name .pill", { scale: 0, duration: 0.3, ease: "back.out(1.8)" }, "name+=0.2");
+
+  // 3 STYLES — a dot becomes a circle, 64 satellites pop onto the ring, the count follows them
+  const count = { v: 0 };
+  tl.from("#s-styles .hx", { scaleX: 0, duration: 0.6 }, "styles")
+    .from("#s-styles .hy", { scaleY: 0, duration: 0.6 }, "styles")
+    .fromTo("#s-styles .core", { scale: 0.06 }, { scale: 1, duration: 0.7, ease: "expo.out" }, "styles")
+    .from("#s-styles .halo", { scale: 0.5, opacity: 0, duration: 0.5 }, "styles+=0.12")
+    .from("#s-styles .sat", { scale: 0, duration: 0.3, ease: "back.out(1.8)", stagger: 0.008 }, "styles+=0.2")
+    .to(count, { v: 64, duration: 0.55, ease: "none" }, "styles+=0.2")
+    .from("#s-styles .num, #s-styles .lab", { opacity: 0, duration: 0.15, ease: "none" }, "styles+=0.18")
+    .from("#s-styles .ann", { opacity: 0, duration: 0.2, ease: "none", stagger: 0.04 }, "styles+=0.3")
+    .fromTo("#s-styles .ring", { rotation: 0 }, { rotation: 24, duration: 1.5, ease: "none" }, "styles");
+
+  // 4 SOURCE — the truchet field flips in a wave, the center clears to a dot grid, the words land in it
+  tl.from("#s-source .k", { opacity: 0, duration: 0.2, ease: "none" }, "source+=0.2")
+    .fromTo("#s-source .slam", { scaleX: 1.45, filter: "blur(16px)", opacity: 0 }, { ...sharp, stagger: 0.1 }, "source+=0.25")
+    .from("#s-source .k2", { opacity: 0, duration: 0.2, ease: "none" }, "source+=0.4");
+
+  // 5 PLAYER — one word and a vermilion period, then the real player bar wipes in and gets scrubbed
+  tl.from("#s-player .w", { yPercent: 40, opacity: 0, duration: 0.4 }, "player")
+    .from("#s-player .word .dot", { scale: 0, duration: 0.3, ease: "back.out(2.2)" }, "player+=0.15")
+    .from("#s-player .k", { opacity: 0, duration: 0.15, ease: "none" }, "player")
+    .fromTo("#s-player .win", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "expo.out" }, "player+=0.1");
+
+  // 6 CHECK — the bars rise with vertical blur, a scan line ticks every second of the video
+  tl.fromTo("#s-check .l", smear, { ...sharp, stagger: 0.1 }, "check")
+    .from("#s-check .sub", { opacity: 0, duration: 0.1, ease: "none" }, "check")
+    .fromTo("#s-check .b", { scaleY: 0, filter: "blur(10px)", transformOrigin: "50% 100%" }, { scaleY: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out", stagger: 0.025 }, "check")
+    .fromTo("#s-check .scan", { left: 0, autoAlpha: 0 }, { left: BW, duration: 0.9, ease: "none" }, "check+=0.35")
+    .set("#s-check .scan", { autoAlpha: 1 }, "check+=0.35")
+    .to("#s-check .scan", { opacity: 0, duration: 0.15, ease: "power3.in" }, "check+=1.25");
+  barX.forEach((x, i) => tl.from(bars.querySelectorAll(".tk")[i], { scale: 0, duration: 0.25, ease: "back.out(1.8)" }, BEATS.check + 0.35 + (x / BW) * 0.9));
+
+  // 7 RENDER — almost empty lime: the progress bar fills, the frame count runs to 450
+  const prog = { v: 0 };
+  tl.fromTo("#s-render .fill", { scaleX: 0 }, { scaleX: 1, duration: 0.8, ease: "power2.inOut" }, "render+=0.05")
+    .to(prog, { v: 1, duration: 0.8, ease: "power2.inOut" }, "render+=0.05");
+
+  // 8 EXPORT — MP4 and its period, a line draws up to it
+  const diag = $("#diag");
+  gsap.set(diag, { strokeDasharray: 1, strokeDashoffset: 1 }); // pathLength="1": the end point is set from the layout below
+  tl.from("#s-export .w", { yPercent: 40, opacity: 0, duration: 0.4 }, "export")
+    .from("#s-export .word .dot", { scale: 0, duration: 0.3, ease: "back.out(2.2)" }, "export+=0.15")
+    .from("#s-export .k", { opacity: 0, duration: 0.15, ease: "none" }, "export")
+    .to(diag, { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, "export+=0.1");
+
+  // 9 END — the Cliptalk mark spins in beside the name, the serif line masks up, the install row lands; hold
+  tl.fromTo("#s-end .mark", { rotation: -120, scale: 0.4, opacity: 0 }, { rotation: 0, scale: 1, opacity: 1, duration: 0.7, ease: "expo.out" }, "end")
+    .fromTo(endChars, { x: 90, scaleX: 1.8, filter: "blur(14px)", opacity: 0 }, { x: 0, scaleX: 1, filter: "blur(0px)", opacity: 1, duration: 0.4, ease: "expo.out", stagger: 0.03 }, "end+=0.05")
+    .from("#s-end .serif .mask > span", { yPercent: 105, duration: 0.5 }, "end+=0.15")
+    .from("#s-end .rule", { scaleX: 0, duration: 0.55 }, "end+=0.2")
+    .fromTo("#s-end .row", { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "expo.out" }, "end+=0.28")
+    .set({}, {}, 15); // hold the end card to the last frame
+
+  // ── computed from time ─────────────────────────────────────────────────────
+  const scenes = ["HOOK", "IDENTITY", "STYLES", "SOURCE", "PLAYER", "CHECK", "RENDER", "EXPORT", "END"];
+  const hudTc = $("#hud-tc"), hudScene = $("#hud-scene"), hudLine = $("#hud-line"), hudBpm = $("#hud-bpm");
+  Motion.onFrame((t) => {
+    const f = Math.floor(t * 30 + 1e-6), ff = String(f % 30).padStart(2, "0"), ss = String(Math.floor(t + 1e-6) % 60).padStart(2, "0");
+    hudTc.textContent = `00:00:${ss}:${ff} · 30 FPS`;
+    const b = Motion.beats(); let i = 0; while (i + 1 < b.length && b[i + 1].t <= t + 1e-6) i++;
+    hudScene.textContent = `${String(i + 1).padStart(2, "0")} — ${scenes[i] || ""}`;
+    hudLine.style.transform = `scaleX(${t / Motion.duration})`;
+    const beat = Math.floor(t * 2 + 1e-6), lit = beat % 4;
+    hudBpm.textContent = `120 BPM ${"■".repeat(lit + 1)}${"□".repeat(3 - lit)} BAR ${Math.min(8, Math.floor(beat / 4) + 1)}/8`;
+  });
+
+  // 3: the count and the ring's rotation readout
+  const num = $("#s-styles .num"), rot = $("#rot"), ringEl = $("#s-styles .ring");
+  Motion.onFrame(() => {
+    num.textContent = String(Math.round(count.v));
+    rot.textContent = "rot " + (Number(gsap.getProperty(ringEl, "rotation")) || 0).toFixed(1).padStart(5, "0") + "°";
+  });
+
+  // 4: truchet field — flip wave from the center, a vermilion ripple, the window clears to dots
+  const cv = $("#truchet"), g = cv.getContext("2d");
+  const TS = 120, COLS = 16, ROWS = 9, rnd = Motion.random(11);
+  const base = Array.from({ length: COLS * ROWS }, () => (rnd() < 0.5 ? 0 : 1));
+  const hot = Array.from({ length: COLS * ROWS }, () => rnd() < 0.14);
+  const inWin = (c, r) => c >= 3 && c <= 12 && r >= 2 && r <= 6;
+  Motion.onFrame((t) => {
+    const t0 = BEATS.source;
+    if (t < t0 - 0.01 || t > BEATS.player + 0.01) return;
+    g.clearRect(0, 0, cv.width, cv.height);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const d = Math.hypot(c - COLS / 2 + 0.5, r - ROWS / 2 + 0.5);
+      const k1 = exio(clamp01((t - t0 - 0.02 - d * 0.045) / 0.4));
+      const k2 = exio(clamp01((t - t0 - 1.0 - d * 0.05) / 0.45));
+      const wave = (t - t0 - 0.95) * 9 - d;                       // the vermilion ripple's front
+      const col = wave > 0 && wave < 1.6 ? VERM : CREAM;
+      const x = c * TS + TS / 2, y = r * TS + TS / 2;
+      let w = 1;
+      if (inWin(c, r)) {
+        const dw = Math.hypot(c - 7.5, r - 4);
+        w = 1 - exio(clamp01((t - t0 - 0.08 - dw * 0.03) / 0.3));
+        const dotR = 4.5 * (1 - w);
+        if (dotR > 0.2) { g.fillStyle = hot[r * COLS + c] ? VERM : "rgba(242,238,230,.55)"; g.beginPath(); g.arc(x - TS / 2, y - TS / 2, dotR, 0, Math.PI * 2); g.fill(); }
+        if (w < 0.02) continue;
+      }
+      g.save(); g.translate(x, y); g.rotate((base[r * COLS + c] + k1 + k2) * Math.PI / 2);
+      g.globalAlpha = w; g.strokeStyle = col; g.lineWidth = 22 * w; g.lineCap = "butt";
+      g.beginPath(); g.arc(-TS / 2, -TS / 2, TS / 2, 0, Math.PI / 2); g.stroke();
+      g.beginPath(); g.arc(TS / 2, TS / 2, TS / 2, Math.PI, Math.PI * 1.5); g.stroke();
+      g.restore();
+    }
+  });
+
+  // 5: the scrub — a pure function of time: the cursor grabs the thumb and drags it; the word leans with the speed
+  const P0 = 0.42, P1 = 0.86, P2 = 0.2;
+  const scrub = (t) => t < 7.0 ? P0 : t < 7.6 ? P0 + (P1 - P0) * io2((t - 7.0) / 0.6) : t < 7.75 ? P1 : t < 8.3 ? P1 + (P2 - P1) * io2((t - 7.75) / 0.55) : P2;
+  const fill = $("#s-player .fill"), thumb = $("#s-player .thumb"), time = $("#s-player .time"), cursor = $("#s-player .cursor"), word = $("#s-player .word");
+  const stageX = (el) => { let x = 0, y = 0; for (let e = el; e && e.id !== "stage"; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } return { x, y }; };
+  Motion.onFrame((t) => {
+    if (t < BEATS.player - 0.01 || t > BEATS.check + 0.01) return;
+    const p = scrub(t), v = (p - scrub(t - 1 / 30)) * 30;
+    fill.style.width = (p * 100) + "%"; thumb.style.left = (p * 100) + "%";
+    const s = p * 15; time.textContent = `0:${s < 10 ? "0" : ""}${s.toFixed(1)} / 0:15.0`;
+    const tr = stageX(track), tx = tr.x + p * track.offsetWidth, ty = tr.y + 39;
+    const k = io2(clamp01((t - 6.6) / 0.38)), cx = 1480 + (tx - 1480) * k, cy = 1010 + (ty - 1010) * k;
+    const press = t >= 6.98 && t < 8.32 ? 0.86 : 1;
+    cursor.style.transform = `translate(${cx - 6}px, ${cy - 4}px) scale(${press})`;
+    word.style.transform = `skewX(${(-v * 7).toFixed(2)}deg)`;
+  });
+
+  // 8: the diagonal ends just short of the vermilion period, wherever the font puts it
+  const xdot = $("#s-export .word .dot");
+  Motion.onFrame((t) => {
+    if (t < BEATS.export - 0.01 || t > BEATS.end + 0.01) return;
+    const o = stageX(xdot), r = xdot.offsetWidth / 2, cx = o.x + r, cy = o.y + r, sx = 180, sy = 940;
+    const L = Math.hypot(cx - sx, cy - sy), k = (L - r - 18) / L;
+    diag.setAttribute("d", `M${sx} ${sy} L${(sx + (cx - sx) * k).toFixed(1)} ${(sy + (cy - sy) * k).toFixed(1)}`);
+  });
+
+  // 7: frame counter rides the progress
+  const cnt = $("#s-render .cnt");
+  Motion.onFrame(() => { cnt.textContent = String(Math.round(prog.v * 450)).padStart(3, "0") + "/450"; });
+
+  // 9: the terminal caret blinks on the beat
+  const caret = $("#s-end .caret");
+  Motion.onFrame((t) => { caret.style.opacity = t > BEATS.end + 1 && Math.floor(t * 2) % 2 ? 0 : 1; });
+</script>
+</body>
+</html>

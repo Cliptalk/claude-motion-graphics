@@ -17,20 +17,31 @@ It seeks every 0.1 s through the whole video and measures:
 | `no-timeline` | P0 | `Motion.timeline()` was never called | Build on it |
 | `cut-off` | P0 | The timeline runs past `duration` | Raise `duration` or tighten beats |
 | `clipped` | P0 | Text runs off the frame | Smaller type, fewer words, move it in |
+| `text-cropped` | P1 | A mask, `clip-path` or `overflow: hidden` box keeps hiding part of the text after it has settled | Widen the box, or let the reveal finish |
 | `too-fast-to-read` | P1 | Text left before 0.5 s + 0.3 s/word | Hold longer, or cut words |
 | `text-overlap` | P1 | Two text blocks overlap ≥ 0.3 s | Exit the old one before the new one enters, or move one |
 | `outside-safe-area` | P1 | Settled text in the outer 5% | Move it in. Mark deliberate edge labels `data-qa-edge`. |
-| `text-too-small` | P1 | Renders under 2.6% of the short side (28 px at 1080) | Bigger. Mark deliberate HUD micro-labels `data-qa-small`. |
+| `text-too-small` | P1 | Renders under 2.6% of the short side (28 px at 1080) for 0.3 s+ | Bigger, or mark it (see below) |
+| `small-copy` | P2 | A line of 3+ words under 40 px | Lines that carry copy read best at 44 px+ |
 | `slow-open` | P1 | No words on screen by 0.3 s | Bring the first beat forward, unless the open is a deliberate picture |
 | `dead-ending` | P1 | Nothing moves for the last ~1.5 s+ before the end | End on the last beat plus a ~1 s hold |
 | `dead-stretch` | P2 | Nothing changes for over 2.5 s mid-video | Add one living element, or cut the hold |
 | `slow-beat`, `no-beats` | P2 | A beat lasts over 4 s, or no labels | Label beats, split long ones |
 
-Fix every P0 and P1. P2 is a judgment call: say what you left and why. The `data-qa-*` marks are for deliberate choices, not for silencing the check.
+Fix every P0 and P1. P2 is a judgment call: say what you left and why.
+
+The check reads text the way a viewer does: split word and letter spans count as one line, symbols like `·`, `→` and `$` aren't words, and text hidden by a mask counts as hidden. Mark deliberate choices on the element or an ancestor. The marks are for real choices, not for silencing the check:
+
+| Mark | Means | Skips |
+| --- | --- | --- |
+| `data-qa-ignore` | Decoration nobody has to read: HUD labels, timecodes, background type, texture | Every text check |
+| `data-qa-small` | A small label that is still meant to be read | `text-too-small`, `small-copy` |
+| `data-qa-flash` | A deliberate flash of a word already said | `too-fast-to-read` |
+| `data-qa-edge` | Text placed at the edge on purpose | `outside-safe-area` |
 
 ## 2. The look (the contact sheet)
 
-- **Shell:** `node scripts/render.mjs video.html --sheet` writes `video.sheet.png`, a still at each beat, once it has landed. View that image.
+- **Shell:** `node scripts/render.mjs video.html --sheet` writes `video.sheet.png`, one still near the end of each beat (once it has landed), and the last beat 0.2 s before the end. View that image.
 - **Chat:** you can't see the artifact. Walk the timeline in your head beat by beat with the questions below, and ask the user to open **Sheet** if something is uncertain.
 
 For each still, answer as a stranger would:
