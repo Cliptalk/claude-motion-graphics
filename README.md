@@ -6,7 +6,7 @@
 
 [![A 15-second launch reel made with this skill](assets/demo.webp)](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/launch-reel.mp4)
 
-*Made with this skill by an agent that had only the skill: [`example-launch-reel.html`](skills/cliptalk-motion-graphics/assets/example-launch-reel.html), style `viewfinder-hud`. [Watch the MP4](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/launch-reel.mp4).*
+*Made by Claude Opus 5.5 with nothing but this skill: [`example-launch-reel.html`](skills/cliptalk-motion-graphics/assets/example-launch-reel.html), style `viewfinder-hud`. [Watch the MP4](https://github.com/Cliptalk/claude-motion-graphics/releases/latest/download/launch-reel.mp4).*
 
 - **64 styles from real viral reels.** Each one has its look in words, a reference sheet of stills, the original post and a paste-ready prompt. Browse them as videos at [cliptalk.pro/claude-motion-graphics](https://www.cliptalk.pro/claude-motion-graphics).
 - **One HTML file plays right in the chat.** It shows as a Claude artifact with a scrubber, beat markers and a contact sheet. No Team plan or Claude Motion needed.
